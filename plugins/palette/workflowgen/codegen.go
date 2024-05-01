@@ -67,7 +67,9 @@ type serviceArgs struct {
 func (s *ServiceSpec) ConsString() string {
 	var res string
 	var args []string
-	for d, _ := range s.Dependencies {
+	args = append(args, "ctx context.Context")
+	ordered_deps := OrderDependencies(s.Dependencies)
+	for _, d := range ordered_deps {
 		args = append(args, d+" "+ServiceIfaceName(d))
 	}
 	res = strings.Join(args, ",")

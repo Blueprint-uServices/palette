@@ -2,19 +2,14 @@ package palette
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/blueprint-uservices/blueprint/blueprint/pkg/blueprint"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
-	"github.com/blueprint-uservices/blueprint/plugins/golang/gocode"
 	"github.com/blueprint-uservices/palette/plugins/palette/benchmark"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
-	"github.com/blueprint-uservices/palette/plugins/palette/workflowspec"
 	"golang.org/x/exp/slog"
 )
 
@@ -71,10 +66,6 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	if err != nil {
 		return service_names, err
 	}
-	dynSpec, err := initDynamicWorkflow(output_dir)
-	if err != nil {
-		return service_names, err
-	}
 	for name, service_spec := range all_services {
 		slog.Info(fmt.Sprintf("Instantiating workflow service %s", name))
 		serviceType := workflowgen.ServiceIfaceName(name)
@@ -82,25 +73,14 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		for d := range service_spec.Dependencies {
 			args = append(args, d)
 		}
-		updated_name := addServiceToSpec(spec, dynSpec, pkgName, name, serviceType, args...)
+		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, args...)
 		service_names = append(service_names, updated_name)
 
 	}
 	return service_names, nil
 }
 
-func initDynamicWorkflow(srcDir string) (*workflowspec.DynamicWorkflowSpec, error) {
-	mydir, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	workflowpath := filepath.Clean(filepath.Join(mydir, srcDir))
-	return workflowspec.NewDynamicWorkflowSpec(workflowpath)
-}
-
-var strtype = &gocode.BasicType{Name: "string"}
-
-func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowspec.DynamicWorkflowSpec, pkgName, serviceName, serviceType string, serviceArgs ...string) string {
+func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType string, serviceArgs ...string) string {
 	handlerName := serviceName + ".handler"
 	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		// Create the IR node for the handler
@@ -110,20 +90,16 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowspec.DynamicWorkf
 			return nil, err
 		}
 
-		constructorArgs := handler.ServiceInfo.Constructor.Arguments[1:]
-		if len(constructorArgs) != len(serviceArgs) {
-			return nil, blueprint.Errorf("mismatched constructor arguments for %s, expect %v, got %v", serviceName, handler.ServiceInfo.Constructor, serviceArgs)
-		}
+		// Dervice constructorArgs from spec dependencies
 
-		handler.Args = make([]ir.IRNode, len(constructorArgs))
-		for i, arg := range constructorArgs {
-			if arg.Type.Equals(strtype) && spec.GetDef(serviceArgs[i]) == nil {
-				handler.Args[i] = &ir.IRValue{Value: serviceArgs[i]}
-			} else {
-				if err := ns.Get(serviceArgs[i], &handler.Args[i]); err != nil {
-					return nil, err
-				}
+		handler.Args = make([]ir.IRNode, len(dynSpec.Dependencies))
+		i := 0
+		ordered_deps := workflowgen.OrderDependencies(dynSpec.Dependencies)
+		for _, arg := range ordered_deps {
+			if err := ns.Get(arg, &handler.Args[i]); err != nil {
+				return nil, err
 			}
+			i++
 		}
 
 		return handler, nil

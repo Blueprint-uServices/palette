@@ -8,10 +8,10 @@ import (
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/service"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/plugins/golang"
+	"github.com/blueprint-uservices/blueprint/plugins/golang/gocode"
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
 	"github.com/blueprint-uservices/blueprint/plugins/golang/goparser"
-	"github.com/blueprint-uservices/blueprint/plugins/workflow/workflowspec"
-	dynspec "github.com/blueprint-uservices/palette/plugins/palette/workflowspec"
+	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
 	"golang.org/x/exp/slog"
 )
 
@@ -20,10 +20,10 @@ type dynamicWorkflowNode struct {
 
 	InstanceName string
 	ServiceType  string
+	IfaceName    string
+	PkgName      string
 
-	ServiceInfo *workflowspec.Service
-
-	Spec *dynspec.DynamicWorkflowSpec
+	Spec *workflowgen.ServiceSpec
 }
 
 type dynamicWorkflowClient struct {
@@ -39,14 +39,11 @@ type dynamicWorkflowHandler struct {
 }
 
 func (n *dynamicWorkflowNode) Init(pkgName, name, serviceType string) error {
-	details, err := n.Spec.Get(pkgName, serviceType)
-	if err != nil {
-		return err
-	}
 
 	n.InstanceName = name
 	n.ServiceType = serviceType
-	n.ServiceInfo = details
+	n.IfaceName = workflowgen.ServiceIfaceName(name)
+	n.PkgName = pkgName
 
 	return nil
 }
@@ -56,7 +53,27 @@ func (node *dynamicWorkflowNode) Name() string {
 }
 
 func (node *dynamicWorkflowNode) GetInterface(ctx ir.BuildContext) (service.ServiceInterface, error) {
-	return node.ServiceInfo.Iface.ServiceInterface(ctx), nil
+	iface := &gocode.ServiceInterface{
+		gocode.UserType{Package: node.PkgName, Name: node.ServiceType},
+		node.IfaceName,
+		make(map[string]gocode.Func),
+	}
+	for _, api := range node.Spec.APIConfigs {
+		name := api.Name
+		fn := gocode.Func{}
+		fn.Name = name
+
+		// Add the incoming arguments
+		fn.Arguments = append(fn.Arguments, gocode.Variable{Name: "ctx", Type: &gocode.UserType{Package: "context", Name: "Context"}})
+		fn.Arguments = append(fn.Arguments, gocode.Variable{Name: "args", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
+
+		// Add the return arguments
+		fn.Returns = append(fn.Returns, gocode.Variable{Name: "", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
+		fn.Returns = append(fn.Returns, gocode.Variable{Name: "", Type: &gocode.BasicType{Name: "error"}})
+
+		iface.Methods[name] = fn
+	}
+	return iface, nil
 }
 
 func (node *dynamicWorkflowNode) AddInterfaces(builder golang.ModuleBuilder) error {
@@ -67,21 +84,6 @@ func (node *dynamicWorkflowNode) AddToWorkspace(builder golang.WorkspaceBuilder)
 	// TODO: Add palette runtime to the workspace
 
 	// Add interface module to workspace
-	if _, err := copyModuleToOutputWorkspace(builder, node.ServiceInfo.Iface.File.Package.Module); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (node *dynamicWorkflowHandler) AddToWorkspace(builder golang.WorkspaceBuilder) error {
-	if err := node.dynamicWorkflowNode.AddToWorkspace(builder); err != nil {
-		return err
-	}
-
-	if _, err := copyModuleToOutputWorkspace(builder, node.ServiceInfo.Constructor.File.Package.Module); err != nil {
-		return err
-	}
 
 	return nil
 }
@@ -100,8 +102,27 @@ func (node *dynamicWorkflowHandler) AddInstantiation(builder golang.NamespaceBui
 		return nil
 	}
 
+	constructor := &gocode.Constructor{
+		Package: node.PkgName,
+		Func: gocode.Func{
+			Name: "New" + node.ServiceType,
+			Arguments: []gocode.Variable{
+				{Name: "ctx", Type: &gocode.UserType{Package: "context", Name: "Context"}},
+			},
+			Returns: []gocode.Variable{
+				{Name: "", Type: &gocode.UserType{Package: node.PkgName, Name: node.IfaceName}},
+				{Name: "", Type: &gocode.BasicType{Name: "error"}},
+			},
+		},
+	}
+
+	ordered_deps := workflowgen.OrderDependencies(node.Spec.Dependencies)
+	for _, d := range ordered_deps {
+		constructor.Arguments = append(constructor.Arguments, gocode.Variable{Name: d, Type: &gocode.UserType{Package: node.PkgName, Name: workflowgen.ServiceIfaceName(d)}})
+	}
+
 	slog.Info(fmt.Sprintf("Instantiating %v %v in %v/%v", node.ServiceType, node.InstanceName, builder.Info().Package.PackageName, builder.Info().FileName))
-	return builder.DeclareConstructor(node.InstanceName, node.ServiceInfo.Constructor.AsConstructor(), node.Args)
+	return builder.DeclareConstructor(node.InstanceName, constructor, node.Args)
 }
 
 type workflowClientTemplateArgs struct {
@@ -123,7 +144,7 @@ func (node *dynamicWorkflowClient) AddInstantiation(builder golang.NamespaceBuil
 	}`
 
 	templateArgs := &workflowClientTemplateArgs{
-		ServiceType: builder.ImportType(node.ServiceInfo.Iface.Type()),
+		ServiceType: builder.ImportType(&gocode.UserType{Package: node.PkgName, Name: node.IfaceName}),
 		WrappedName: node.Wrapped.Name(),
 	}
 
@@ -156,7 +177,7 @@ func (n *dynamicWorkflowHandler) String() string {
 	var b strings.Builder
 	b.WriteString(n.InstanceName)
 	b.WriteString(" = ")
-	b.WriteString(n.ServiceInfo.Iface.Name)
+	b.WriteString(n.IfaceName)
 
 	var args []string
 	for _, arg := range n.Args {
