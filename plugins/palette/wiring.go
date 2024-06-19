@@ -73,24 +73,24 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		for d := range service_spec.Dependencies {
 			args = append(args, d)
 		}
-		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, args...)
+		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, output_dir, args...)
 		service_names = append(service_names, updated_name)
 
 	}
 	return service_names, nil
 }
 
-func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType string, serviceArgs ...string) string {
+func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
 	handlerName := serviceName + ".handler"
 	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		// Create the IR node for the handler
 		handler := &dynamicWorkflowHandler{}
 		handler.Spec = dynSpec
-		if err := handler.Init(pkgName, serviceName, serviceType); err != nil {
+		if err := handler.Init(pkgName, serviceName, serviceType, output_dir); err != nil {
 			return nil, err
 		}
 
-		// Dervice constructorArgs from spec dependencies
+		// Derive constructorArgs from spec dependencies
 
 		handler.Args = make([]ir.IRNode, len(dynSpec.Dependencies))
 		i := 0
@@ -113,7 +113,7 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 	spec.Define(clientName, &dynamicWorkflowClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		client := &dynamicWorkflowClient{}
 		client.Spec = dynSpec
-		if err := client.Init(pkgName, clientName, serviceType); err != nil {
+		if err := client.Init(pkgName, clientName, serviceType, output_dir); err != nil {
 			return nil, err
 		}
 		return client, ns.Get(clientNext, &client.Wrapped)
