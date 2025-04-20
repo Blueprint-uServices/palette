@@ -1,0 +1,210 @@
+package opentelemetry
+
+import (
+	"log"
+	"sort"
+
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
+)
+
+type OutcallStats struct {
+	ServiceName string
+	APIName     string
+	Calls       int
+}
+
+func getOutCallID(serviceName string, APIName string) string {
+	return "s_" + serviceName + "_a_" + APIName
+}
+
+type APIStats struct {
+	Name     string
+	ID       string
+	Calls    int
+	Execs    []float64
+	OutCalls map[string]*OutcallStats
+}
+
+func (a *APIStats) CalcExec() float64 {
+	var exec float64
+
+	for _, e := range a.Execs {
+		exec += e
+	}
+
+	if len(a.Execs) > 0 {
+		exec = exec / float64(len(a.Execs))
+	}
+
+	return exec
+}
+
+type ServiceStats struct {
+	Name string
+	APIs map[string]*APIStats
+}
+
+type SystemStats struct {
+	Services map[string]*ServiceStats
+}
+
+type Interval struct {
+	Start uint64
+	End   uint64
+}
+
+func findIntervalGaps(base Interval, children []Interval) []Interval {
+	sort.Slice(children, func(i, j int) bool {
+		return children[i].Start < children[j].Start
+	})
+
+	merged := []Interval{}
+	for _, iv := range children {
+		if len(merged) == 0 || iv.Start > merged[len(merged)-1].End {
+			merged = append(merged, iv)
+		} else {
+			last := &merged[len(merged)-1]
+			if iv.End > last.End {
+				last.End = iv.End
+			}
+		}
+	}
+
+	// Step 3: Subtract merged intervals from base
+	var result []Interval
+	current := base.Start
+	for _, iv := range merged {
+		if iv.Start > current {
+			result = append(result, Interval{Start: current, End: iv.Start})
+		}
+		if iv.End > current {
+			current = iv.End
+		}
+	}
+	if current < base.End {
+		result = append(result, Interval{Start: current, End: base.End})
+	}
+
+	return result
+}
+
+func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string) {
+	// Get the corresponding service name from the process
+	service_name := procMap[span.Process]
+
+	// Get the stats object associated with the service
+	if _, ok := ss.Services[service_name]; !ok {
+		ss.Services[service_name] = &ServiceStats{Name: service_name, APIs: make(map[string]*APIStats)}
+	}
+	stats := ss.Services[service_name]
+
+	// Get the operation level stats objects
+	api_name := sanitizeOpName(span.OperationName)
+	if _, ok := stats.APIs[api_name]; !ok {
+		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats)}
+	}
+	api_stats := stats.APIs[api_name]
+	// Increment the total number of calls
+	api_stats.Calls += 1
+
+	// Calculate operation standalone execution time
+	end_time := span.StartTime + span.Duration
+	itvl := Interval{Start: span.StartTime, End: end_time}
+	child_itvls := []Interval{}
+	for _, c := range children {
+		iv := Interval{Start: c.StartTime, End: c.StartTime + c.Duration}
+		child_itvls = append(child_itvls, iv)
+	}
+
+	free_itvls := findIntervalGaps(itvl, child_itvls)
+	exec := uint64(0)
+	for _, itvl := range free_itvls {
+		exec += itvl.End - itvl.Start
+	}
+
+	// Process the outgoing calls
+	for _, c := range children {
+		c_service := procMap[c.Process]
+		child_opname := sanitizeOpName(c.OperationName)
+		oc_id := getOutCallID(c_service, child_opname)
+
+		if _, ok := api_stats.OutCalls[oc_id]; !ok {
+			api_stats.OutCalls[oc_id] = &OutcallStats{ServiceName: c_service, APIName: child_opname}
+		}
+		outcall_stats := api_stats.OutCalls[oc_id]
+		outcall_stats.Calls += 1
+	}
+
+	// TODO: Check outcalls concurrency
+
+	api_stats.Execs = append(api_stats.Execs, float64(exec))
+}
+
+type TopologyGenerator struct {
+	Stats *SystemStats
+}
+
+func NewTopologyGenerator() *TopologyGenerator {
+	tg := &TopologyGenerator{
+		Stats: &SystemStats{Services: make(map[string]*ServiceStats)},
+	}
+	return tg
+}
+
+func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
+	for _, t := range tf.Traces {
+		log.Println("Processing trace: ", t.TraceID)
+		procMap := make(map[string]string)
+		for pname, proc := range t.Processes {
+			procMap[pname] = sanitizeServiceName(proc.ServiceName)
+		}
+		spanMap := make(map[string]Span)
+		for _, span := range t.Spans {
+			spanMap[span.SpanID] = span
+		}
+		span_graph := buildGraph(t.Spans)
+		for spanid, children := range span_graph {
+			span := spanMap[spanid]
+			children_spans := []Span{}
+			for _, c := range children {
+				children_spans = append(children_spans, spanMap[c])
+			}
+			tg.Stats.AddSpan(span, children_spans, procMap)
+		}
+	}
+	return nil
+}
+
+func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
+	var topo topology.Topology
+
+	// Convert stats to topology
+	for name, s := range tg.Stats.Services {
+		service := topology.Service{}
+		service.Name = name
+
+		for api_name, api_stats := range s.APIs {
+			api := topology.API{}
+			api.Name = api_name
+			api.ID = api_name
+			api.Calls = api_stats.Calls
+			api.Exec = api_stats.CalcExec() / 1e3 // Convert to milliseconds as otel spans are in microseconds
+
+			for id, ootcall := range api_stats.OutCalls {
+				oc := topology.Outcall{}
+				oc.ID = id
+				oc.ServiceName = ootcall.ServiceName
+				oc.APIName = ootcall.APIName
+				oc.Probability = int(100 * float64(ootcall.Calls) / float64(api.Calls))
+
+				api.Outcalls = append(api.Outcalls, oc)
+			}
+
+			service.APIs = append(service.APIs, api)
+		}
+
+		topo.Services = append(topo.Services, service)
+	}
+
+	return &topo, nil
+}

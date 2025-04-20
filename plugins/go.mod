@@ -1,21 +1,24 @@
 module github.com/blueprint-uservices/palette/plugins
 
-go 1.20
+go 1.22.0
 
-require github.com/blueprint-uservices/blueprint/plugins v0.0.0-20240124230554-8949221e29cc
+toolchain go1.22.1
+
+require github.com/blueprint-uservices/blueprint/plugins v0.0.0-20240619221802-d064c5861c1e
 
 require (
+	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20240619221802-d064c5861c1e
 	github.com/blueprint-uservices/palette/runtime v0.0.0
-	golang.org/x/exp v0.0.0-20231110203233-9a3e6036ecaa
+	golang.org/x/exp v0.0.0-20241009180824-f66d83c29e7c
 )
 
 require (
-	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20240120085724-a66c24cd32b1 // indirect
-	github.com/otiai10/copy v1.11.0 // indirect
-	golang.org/x/mod v0.14.0 // indirect
-	golang.org/x/sys v0.14.0 // indirect
-	golang.org/x/tools v0.15.0 // indirect
-	gonum.org/v1/gonum v0.14.0 // indirect
+	github.com/otiai10/copy v1.14.0 // indirect
+	golang.org/x/mod v0.21.0 // indirect
+	golang.org/x/sync v0.8.0 // indirect
+	golang.org/x/sys v0.26.0 // indirect
+	golang.org/x/tools v0.26.0 // indirect
+	gonum.org/v1/gonum v0.15.1 // indirect
 )
 
 replace github.com/blueprint-uservices/palette/runtime => ../runtime

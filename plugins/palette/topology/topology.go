@@ -30,6 +30,20 @@ type Topology struct {
 	Services []Service `json:"services"`
 }
 
+func (t *Topology) WriteToFile(filename string) error {
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR, os.ModePerm)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	encoder := json.NewEncoder(file)
+
+	err = encoder.Encode(t)
+
+	return err
+}
+
 func ParseTopology(filename string) (*Topology, error) {
 	var topology Topology
 
