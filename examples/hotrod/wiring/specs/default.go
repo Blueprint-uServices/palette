@@ -1,6 +1,8 @@
 package specs
 
 import (
+	"errors"
+	"flag"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -18,17 +20,21 @@ var Default = cmdbuilder.SpecOption{
 	Build:       makeDefaultSpec,
 }
 
+var trace_dir = flag.String("trace_dir", "", "Path to directory containing json trace files (required argument)")
+
 func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 
-	tf, err := opentelemetry.ParseTraceFile("./hotrod_traces.json")
-	if err != nil {
-		return services, err
+	if *trace_dir == "" {
+		return []string{}, errors.New("Trace directory not specified")
 	}
 
-	log.Println("Number of traces in file: ", len(tf.Traces))
 	tg := opentelemetry.NewTopologyGenerator()
-	tg.ParseTraceFile(tf)
+
+	err := tg.ParseTraces(*trace_dir)
+	if err != nil {
+		return []string{}, err
+	}
 
 	log.Println("Generating topology")
 	topo, err := tg.GenerateTopology()

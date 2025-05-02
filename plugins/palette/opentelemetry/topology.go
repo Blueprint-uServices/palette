@@ -1,8 +1,11 @@
 package opentelemetry
 
 import (
+	"io/fs"
 	"log"
+	"path/filepath"
 	"sort"
+	"sync"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
@@ -45,6 +48,7 @@ type ServiceStats struct {
 }
 
 type SystemStats struct {
+	sync.RWMutex
 	Services map[string]*ServiceStats
 }
 
@@ -89,6 +93,8 @@ func findIntervalGaps(base Interval, children []Interval) []Interval {
 }
 
 func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string) {
+	ss.Lock()
+	defer ss.Unlock()
 	// Get the corresponding service name from the process
 	service_name := procMap[span.Process]
 
@@ -172,6 +178,32 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			tg.Stats.AddSpan(span, children_spans, procMap)
 		}
 	}
+	return nil
+}
+
+func (tg *TopologyGenerator) ParseTraces(folder string) error {
+	var wg sync.WaitGroup
+
+	filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				log.Println("Parsing file ", path)
+				tf, err := ParseTraceFile(path)
+				if err != nil {
+					log.Println(err)
+				}
+				err = tg.ParseTraceFile(tf)
+				if err != nil {
+					log.Println(err)
+				}
+			}()
+		}
+		return nil
+	})
+
+	wg.Wait()
 	return nil
 }
 
