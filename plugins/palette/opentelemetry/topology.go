@@ -48,7 +48,7 @@ type ServiceStats struct {
 }
 
 type SystemStats struct {
-	sync.RWMutex
+	m        sync.RWMutex
 	Services map[string]*ServiceStats
 }
 
@@ -93,8 +93,8 @@ func findIntervalGaps(base Interval, children []Interval) []Interval {
 }
 
 func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string) {
-	ss.Lock()
-	defer ss.Unlock()
+	ss.m.Lock()
+	defer ss.m.Unlock()
 	// Get the corresponding service name from the process
 	service_name := procMap[span.Process]
 
