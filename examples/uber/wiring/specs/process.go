@@ -1,0 +1,60 @@
+package specs
+
+import (
+	"errors"
+	"flag"
+	"log"
+	"strings"
+
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/palette/plugins/palette/opentelemetry"
+)
+
+var topo_file_ptr = flag.String("topo_file", "topology.json", "Name of the topology file that will be used")
+var input_files_ptr = flag.String("trace_dirs", "", "Comma-separated trace directories containing json trace files")
+
+var Process = cmdbuilder.SpecOption{
+	Name:        "process",
+	Description: "Parses trace directories containing json trace files to extract the services and their dependencies and writes it to a topology json file",
+	Build:       makeProcessSpec,
+}
+
+func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
+	// We will never add services to the spec in the process step. THis is just to adhere to the syntax.
+	var services []string
+
+	if *input_files_ptr == "" {
+		return services, errors.New("Trace directory(s) not specified")
+	}
+
+	if *topo_file_ptr == "" {
+		return services, errors.New("Output topology file not specified")
+	}
+
+	tg := opentelemetry.NewTopologyGenerator()
+
+	dirs := strings.Split(*input_files_ptr, ",")
+	for _, d := range dirs {
+		err := tg.ParseTraces(d)
+		if err != nil {
+			return services, err
+		}
+	}
+
+	topo, err := tg.GenerateTopology()
+
+	if err != nil {
+		return services, err
+	}
+
+	log.Println("Writing topology to file")
+	topo_file := *topo_file_ptr
+
+	err = topo.WriteToFile(topo_file)
+	if err != nil {
+		return services, err
+	}
+
+	return services, nil
+}
