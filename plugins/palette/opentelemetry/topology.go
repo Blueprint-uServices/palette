@@ -2,7 +2,7 @@ package opentelemetry
 
 import (
 	"io/fs"
-	"log"
+  "log"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -159,7 +159,6 @@ func NewTopologyGenerator() *TopologyGenerator {
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 	for _, t := range tf.Traces {
-		log.Println("Processing trace: ", t.TraceID)
 		procMap := make(map[string]string)
 		for pname, proc := range t.Processes {
 			procMap[pname] = sanitizeServiceName(proc.ServiceName)
@@ -183,13 +182,15 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	var wg sync.WaitGroup
+  ch := make(chan string)
 
-	filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
-		if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				log.Println("Parsing file ", path)
+  // Use 500 goroutines in parallel (Could increase this somehow)
+  for i := 0; i < 500; i++ {
+    wg.Add(1)
+    go func() {
+      defer wg.Done()
+
+      for path := range ch {
 				tf, err := ParseTraceFile(path)
 				if err != nil {
 					log.Println(err)
@@ -198,11 +199,21 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 				if err != nil {
 					log.Println(err)
 				}
-			}()
+      }
+    }()
+  }
+
+	filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+    if d == nil {
+      return nil
+    }
+		if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
+      ch <- path
 		}
 		return nil
 	})
 
+  close(ch)
 	wg.Wait()
 	return nil
 }

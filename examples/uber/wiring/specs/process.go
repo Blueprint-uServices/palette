@@ -35,11 +35,14 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	tg := opentelemetry.NewTopologyGenerator()
 
 	dirs := strings.Split(*input_files_ptr, ",")
+  log.Println(dirs)
 	for _, d := range dirs {
+    log.Println("Processing dir", d)
 		err := tg.ParseTraces(d)
 		if err != nil {
 			return services, err
 		}
+    log.Println("FInished processing dir")
 	}
 
 	topo, err := tg.GenerateTopology()
