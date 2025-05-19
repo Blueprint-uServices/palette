@@ -17,18 +17,22 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	msgsize := 64
 	resultsize := 64
 	var service_names []string
+  slog.Info("Generating benchmark file if required")
 	B, err := benchmark.NewBenchmark("bmark.csv")
 	if err != nil {
 		return service_names, err
 	}
+  slog.Info("Benchmark file generation complete")
 	G := workflowgen.NewGenerator(output_dir, pkgName)
 	all_services := make(map[string]*workflowgen.ServiceSpec)
 	for _, service := range topo.Services {
+    slog.Info(fmt.Sprintf("Processing service %s", service.Name))
 		spec := &workflowgen.ServiceSpec{}
 		has_outcalls := false
 		dependencies := make(map[string]bool)
 		api_configs := make(map[string]workflowgen.APIInfo)
 		for _, api := range service.APIs {
+      slog.Info(fmt.Sprintf("Finding config for %s with exec %.2f", api.Name, api.Exec))
 			configs := B.FindMatchingConfigs(api.Exec)
 			outcalls := []workflowgen.Outcall{}
 			for _, outcall := range api.Outcalls {
