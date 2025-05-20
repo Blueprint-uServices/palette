@@ -2,9 +2,12 @@ package opentelemetry
 
 import (
 	"io/fs"
-  "log"
+	"log"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
@@ -182,15 +185,15 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	var wg sync.WaitGroup
-  ch := make(chan string)
+	ch := make(chan string)
 
-  // Use 500 goroutines in parallel (Could increase this somehow)
-  for i := 0; i < 500; i++ {
-    wg.Add(1)
-    go func() {
-      defer wg.Done()
+	// Use 500 goroutines in parallel (Could increase this somehow)
+	for i := 0; i < 500; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 
-      for path := range ch {
+			for path := range ch {
 				tf, err := ParseTraceFile(path)
 				if err != nil {
 					log.Println(err)
@@ -199,21 +202,21 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 				if err != nil {
 					log.Println(err)
 				}
-      }
-    }()
-  }
+			}
+		}()
+	}
 
 	filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
-    if d == nil {
-      return nil
-    }
+		if d == nil {
+			return nil
+		}
 		if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
-      ch <- path
+			ch <- path
 		}
 		return nil
 	})
 
-  close(ch)
+	close(ch)
 	wg.Wait()
 	return nil
 }
@@ -250,4 +253,35 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 	}
 
 	return &topo, nil
+}
+
+func floatsToString(floats []float64) string {
+	strs := make([]string, len(floats))
+	for i, f := range floats {
+		strs[i] = strconv.FormatFloat(f, 'f', -1, 64) // format with full precision
+	}
+	return strings.Join(strs, ",")
+}
+
+func (tg *TopologyGenerator) WriteCollectedDurations(dirname string) error {
+
+	for name, s := range tg.Stats.Services {
+		filename := filepath.Join(dirname, name+".txt")
+
+		f, err := os.Create(filename)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+
+		for api_name, api_stats := range s.APIs {
+			res_string := api_name + ": " + floatsToString(api_stats.Execs)
+			_, err := f.WriteString(res_string + "\n")
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }

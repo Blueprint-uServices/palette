@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"os"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -55,6 +56,18 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	topo_file := *topo_file_ptr
 
 	err = topo.WriteToFile(topo_file)
+	if err != nil {
+		return services, err
+	}
+
+	log.Println("Storing collected latencies for future analyses")
+	dirname := "./latencies"
+	err = os.MkdirAll(dirname, 0777)
+	if err != nil {
+		return services, err
+	}
+
+	err = tg.WriteCollectedDurations(dirname)
 	if err != nil {
 		return services, err
 	}
