@@ -43,10 +43,12 @@ func NewBenchmark(filename string) (*Benchmark, error) {
 func (b *Benchmark) FindMatchingConfigs(exec_time float64) []*Config {
 	var configs []*Config
 	target := exec_time
-	for target > b.Values[0].ExecTime {
-		// Can probably make this more efficient
-		for i := 0; i < len(b.Values)-1; i++ {
-			if target < b.Values[i+1].ExecTime {
+	low_end := b.Values[0].ExecTime
+	// If you are lower than the low end then you will not find any config with a lower value
+	for target > low_end {
+		// Find the largest configuration that is smaller than the target time
+		for i := len(b.Values) - 1; i >= 0; i-- {
+			if target > b.Values[i].ExecTime {
 				configs = append(configs, b.Values[i].C)
 				target = target - b.Values[i].ExecTime
 				break
