@@ -15,7 +15,9 @@ def main():
             tid = d["traceID"]
             fname = os.path.join(outdir, tid + ".json")
             with open(fname, 'w+') as outf:
-                outf.write(json.dumps(d))
+                obj = {}
+                obj['data'] = [d]
+                outf.write(json.dumps(obj))
 
 if __name__ == '__main__':
     main()
