@@ -1,5 +1,6 @@
 import json
 import sys
+import os
 
 def main():
     if len(sys.argv) != 3:
@@ -11,7 +12,10 @@ def main():
         raw_data = inf.read()
         trace_data = json.loads(raw_data)
         for d in trace_data["data"]:
-            print(d["traceID"])
+            tid = d["traceID"]
+            fname = os.path.join(outdir, tid + ".json")
+            with open(fname, 'w+') as outf:
+                outf.write(json.dumps(d))
 
 if __name__ == '__main__':
     main()
