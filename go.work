@@ -3,7 +3,8 @@ go 1.22.1
 toolchain go1.22.1
 
 use (
-  ./examples/uber/wiring
+	./examples/hotelreservation/wiring
+  	./examples/uber/wiring
 	./examples/threeservice/wiring
 	./examples/hotrod/wiring
 	./plugins
