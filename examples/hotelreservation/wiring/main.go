@@ -1,1 +1,14 @@
 package main
+
+import (
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/palette/examples/hotelreservation/wiring/specs"
+)
+
+func main() {
+	name := "hr"
+	cmdbuilder.MakeAndExecute(
+		name,
+		specs.Process,
+	)
+}
