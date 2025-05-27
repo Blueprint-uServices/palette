@@ -141,7 +141,7 @@ func (tm *TopologyModifier) Remove(name string) error {
 
 	var incoming_edges []*Edge
 
-	// TODO: Ensure the ancestors and descendants get correctly connected (esp wrt to outcalls)
+	// Ensure the ancestors and descendants get correctly connected (esp wrt to outcalls)
 	all_ancestors := tm.ancestors[name]
 	// Get all incoming edges
 	for ancestor, _ := range all_ancestors {
@@ -161,6 +161,8 @@ func (tm *TopologyModifier) Remove(name string) error {
 			// Remove the edge from the global list of edges
 			delete(tm.edges, edge_name)
 		}
+		// Remove the vertex from the graph of the ancestor
+		delete(tm.graph[ancestor], name)
 	}
 	outgoing_edge_map := make(map[string][]*Edge)
 	for _, e := range v.Edges {
@@ -197,6 +199,7 @@ func (tm *TopologyModifier) Remove(name string) error {
 	// Delete all the data for the vertex
 	delete(tm.graph, name)
 	delete(tm.services, name)
+	delete(tm.ancestors, name)
 	return nil
 }
 
