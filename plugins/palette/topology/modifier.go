@@ -3,6 +3,8 @@ package topology
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"strings"
 )
 
 type Vertex struct {
@@ -129,11 +131,13 @@ func (tm *TopologyModifier) AddEdge(src string, src_op string, dst string, dst_o
 	edge := newEdge(src, src_op, dst, dst_op)
 	edge.Properties["probability"] = float64(100)
 	tm.edges[edge.Name] = edge
+	tm.graph[src][dst] = true
+	tm.ancestors[dst][src] = true
 
 	return nil
 }
 
-func (tm *TopologyModifier) Remove(name string) error {
+func (tm *TopologyModifier) Remove(name string, create_new_edges bool) error {
 	if _, ok := tm.graph[name]; !ok {
 		return errors.New(fmt.Sprintf("Service with name %s does not exist", name))
 	}
@@ -164,29 +168,31 @@ func (tm *TopologyModifier) Remove(name string) error {
 		// Remove the vertex from the graph of the ancestor
 		delete(tm.graph[ancestor], name)
 	}
-	outgoing_edge_map := make(map[string][]*Edge)
-	for _, e := range v.Edges {
-		if _, ok := outgoing_edge_map[e.SrcOperation]; !ok {
-			outgoing_edge_map[e.SrcOperation] = []*Edge{}
+	if create_new_edges {
+		outgoing_edge_map := make(map[string][]*Edge)
+		for _, e := range v.Edges {
+			if _, ok := outgoing_edge_map[e.SrcOperation]; !ok {
+				outgoing_edge_map[e.SrcOperation] = []*Edge{}
+			}
+			edge_list := outgoing_edge_map[e.SrcOperation]
+			edge_list = append(edge_list, e)
+			outgoing_edge_map[e.SrcOperation] = edge_list
 		}
-		edge_list := outgoing_edge_map[e.SrcOperation]
-		edge_list = append(edge_list, e)
-		outgoing_edge_map[e.SrcOperation] = edge_list
-	}
 
-	for _, edge := range incoming_edges {
-		if outgoing_edges, ok := outgoing_edge_map[edge.DstOperation]; ok {
-			for _, outgoing_edge := range outgoing_edges {
-				// Join the two edges
-				new_edge_name := GetEdgeName(edge.SrcVertex, edge.SrcOperation, outgoing_edge.DstVertex, outgoing_edge.DstOperation)
-				err := tm.AddEdge(edge.SrcVertex, edge.SrcOperation, outgoing_edge.DstVertex, outgoing_edge.DstOperation)
-				if err != nil {
-					return err
-				}
-				new_prob := edge.Properties["probability"] * outgoing_edge.Properties["probability"] / 100
-				err = tm.SetEdgeProperty(new_edge_name, "probability", new_prob)
-				if err != nil {
-					return err
+		for _, edge := range incoming_edges {
+			if outgoing_edges, ok := outgoing_edge_map[edge.DstOperation]; ok {
+				for _, outgoing_edge := range outgoing_edges {
+					// Join the two edges
+					new_edge_name := GetEdgeName(edge.SrcVertex, edge.SrcOperation, outgoing_edge.DstVertex, outgoing_edge.DstOperation)
+					err := tm.AddEdge(edge.SrcVertex, edge.SrcOperation, outgoing_edge.DstVertex, outgoing_edge.DstOperation)
+					if err != nil {
+						return err
+					}
+					new_prob := edge.Properties["probability"] * outgoing_edge.Properties["probability"] / 100
+					err = tm.SetEdgeProperty(new_edge_name, "probability", new_prob)
+					if err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -226,17 +232,120 @@ func (tm *TopologyModifier) SetEdgeProperty(edge_name string, key string, val fl
 func (tm *TopologyModifier) Merge(name1 string, name2 string) error {
 	// Create a new vertex
 	new_name := name1 + "_" + name2
-	tm.AddVertex(new_name)
+	err := tm.AddVertex(new_name)
+	if err != nil {
+		return err
+	}
 
-	// Merge the APIs & find all collisions
+	v := tm.services[new_name]
+	old_v1 := tm.services[name1]
+	old_v2 := tm.services[name2]
 
-	// Merge the property maps
+	// Merge the API & property maps
+	maps.Copy(v.APIs, old_v1.APIs)
+	maps.Copy(v.APIs, old_v2.APIs)
+	maps.Copy(v.Properties, old_v1.Properties)
+	maps.Copy(v.Properties, old_v2.Properties)
+
+	// Handle the collisions
+	// 1. Find all collisions
+	collisions := make(map[string]bool)
+	for api, _ := range old_v1.APIs {
+		if _, ok := old_v2.APIs[api]; ok {
+			collisions[api] = true
+		}
+	}
+	// 2. Handle collisions
+	for collision, _ := range collisions {
+		delete(v.APIs, collision)
+		v.APIs[collision+"_1"] = true
+		v.APIs[collision+"_2"] = true
+		to_be_deleted := []string{}
+		new_props := make(map[string]float64)
+		for prop, _ := range v.Properties {
+			pieces := strings.Split(prop, ".")
+			if pieces[0] == collision {
+				to_be_deleted = append(to_be_deleted, prop)
+				new_props[pieces[0]+"_1."+pieces[1]] = old_v1.Properties[collision+"."+pieces[1]]
+				new_props[pieces[0]+"_2."+pieces[1]] = old_v2.Properties[collision+"."+pieces[1]]
+			}
+		}
+		for _, prop_name := range to_be_deleted {
+			delete(v.Properties, prop_name)
+		}
+		maps.Copy(v.Properties, new_props)
+	}
 
 	// Create new edges
 
+	// Fix outgoing edges
+	fix_outgoing_edges := func(edges map[string]*Edge, suffix string) error {
+		for _, edge := range edges {
+			src := edge.SrcOperation
+			if _, ok := collisions[edge.SrcOperation]; ok {
+				src = src + suffix
+			}
+			err := tm.AddEdge(new_name, src, edge.DstVertex, edge.DstOperation)
+			if err != nil {
+				return err
+			}
+			new_edge_name := GetEdgeName(new_name, src, edge.DstVertex, edge.DstOperation)
+			edge := tm.edges[new_edge_name]
+			old_edge := tm.edges[edge.Name]
+			maps.Copy(edge.Properties, old_edge.Properties)
+
+		}
+		return nil
+	}
+	err = fix_outgoing_edges(old_v1.Edges, "_1")
+	if err != nil {
+		return err
+	}
+	err = fix_outgoing_edges(old_v2.Edges, "_2")
+	if err != nil {
+		return err
+	}
+
+	// Fix incoming edges
+	fix_incoming_edges := func(vertex_name string, suffix string) error {
+		all_ancestors := tm.ancestors[vertex_name]
+		var incoming_edges []*Edge
+		for ancestor, _ := range all_ancestors {
+			ancestor_info := tm.services[ancestor]
+			for _, edge := range ancestor_info.Edges {
+				if edge.DstVertex == vertex_name {
+					incoming_edges = append(incoming_edges, edge)
+				}
+			}
+		}
+		for _, e := range incoming_edges {
+			dst := e.DstOperation
+			if _, ok := collisions[e.DstOperation]; ok {
+				dst = dst + suffix
+			}
+			err := tm.AddEdge(e.SrcVertex, e.SrcOperation, new_name, dst)
+			if err != nil {
+				return err
+			}
+			new_edge_name := GetEdgeName(e.SrcVertex, e.SrcOperation, new_name, dst)
+			edge := tm.edges[new_edge_name]
+			maps.Copy(edge.Properties, e.Properties)
+		}
+
+		return nil
+	}
+	err = fix_incoming_edges(old_v1.Id, "_1")
+	if err != nil {
+		return err
+	}
+
+	err = fix_incoming_edges(old_v2.Id, "_2")
+	if err != nil {
+		return err
+	}
 	// Remove all the old vertices
-	tm.Remove(name1)
-	tm.Remove(name2)
+	tm.Remove(name1, false) // Don't create new connections between ancestors and descendants of the node
+	tm.Remove(name2, false) // Don't create new connections between ancestors and descendants of the node
 	return nil
 }
 
