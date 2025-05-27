@@ -1,0 +1,73 @@
+{
+  "services": [
+    {
+      "name": "root",
+      "apis": [
+        {
+          "name": "root_api",
+          "id": "root_api_id",
+          "calls": 10,
+          "exec": 1,
+          "children": [
+            {
+              "probability": 100,
+              "service": "middle",
+              "api": "middle_api",
+              "id": "middle_api_id"
+            }
+          ] 
+        }
+      ]
+    },
+    {
+      "name": "middle0",
+      "apis": [
+        {
+          "name": "middle0_api",
+          "id": "middle0_api_id",
+          "calls": 100,
+          "exec": 10,
+          "children": [
+            {
+              "probability": 100,
+              "service": "leaf",
+              "api": "leaf_api",
+              "id": "leaf_api_id"
+            }
+          ]
+        }
+      ]
+    },
+        {
+      "name": "middle1",
+      "apis": [
+        {
+          "name": "middle1_api",
+          "id": "middle1_api_id",
+          "calls": 100,
+          "exec": 10,
+          "children": [
+            {
+              "probability": 100,
+              "service": "leaf",
+              "api": "leaf_api",
+              "id": "leaf_api_id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leaf",
+      "apis": [
+        {
+          "name": "leaf_api",
+          "id": "leaf_api_id",
+          "calls": 1000,
+          "exec": 100,
+          "children": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "services": [
+    {
+      "name": "parent",
+      "apis": [
+        {
+          "name": "parent_api",
+          "id": "parent_api_id",
+          "calls": 10,
+          "exec": 1,
+          "children": [
+            {
+              "probability": 100,
+              "service": "child",
+              "api": "child_api",
+              "id": "child_api_id"
+            }
+          ] 
+        }
+      ]
+    },
+    {
+      "name": "child",
+      "apis": [
+        {
+          "name": "child_api",
+          "id": "child_api_id",
+          "calls": 100,
+          "exec": 10,
+          "children": null
+        }
+      ]
+    }
+  ]
+}
