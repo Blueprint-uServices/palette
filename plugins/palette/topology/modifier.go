@@ -43,7 +43,9 @@ type TopologyModifier struct {
 }
 
 func NewTopologyModifier(topo *Topology) (*TopologyModifier, error) {
-	tm := &TopologyModifier{t: topo, graph: make(map[string]map[string]bool), services: make(map[string]*Vertex), ancestors: make(map[string]map[string]bool)}
+
+	tm := &TopologyModifier{t: topo, graph: make(map[string]map[string]bool), edges: make(map[string]*Edge), 
+			services: make(map[string]*Vertex), ancestors: make(map[string]map[string]bool)}
 	err := tm.Init()
 	if err != nil {
 		return nil, err
@@ -56,7 +58,7 @@ func (tm *TopologyModifier) Init() error {
 
 	// Initialize the service map for tracking service definitions
 	for _, s := range tm.t.Services {
-		v := &Vertex{Id: s.Name, Edges: make(map[string]*Edge), Properties: make(map[string]float64)}
+		v := &Vertex{Id: s.Name, APIs: make(map[string]bool), Edges: make(map[string]*Edge), Properties: make(map[string]float64)}
 		tm.services[s.Name] = v
 		// Initialize the service in the graph representation
 		tm.graph[s.Name] = make(map[string]bool)
@@ -90,8 +92,13 @@ func (tm *TopologyModifier) Init() error {
 					tm.services[oc.ServiceName] = callee
 
 					// Update the ancestor graph
-					ance_vert := tm.ancestors[oc.ServiceName]
-					if _, ok2 := ance_vert[name]; !ok2 {
+					var ance_vert map[string]bool
+					if _, ok2 := tm.ancestors[oc.ServiceName]; !ok2 {
+						tm.ancestors[oc.ServiceName] = make(map[string]bool)
+					}
+					ance_vert = tm.ancestors[oc.ServiceName]
+
+					if _, ok3 := ance_vert[name]; !ok3 {
 						ance_vert[name] = true
 					}
 					tm.ancestors[oc.ServiceName] = ance_vert
