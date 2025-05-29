@@ -31,8 +31,8 @@ func makeTracingSpec(spec wiring.WiringSpec) ([]string, error) {
 		return linuxcontainer.Deploy(spec, serviceName)
 	}
 
-	serviceB := wf.Service[workflow.ServiceB](spec, "serviceB")
-	serviceA := wf.Service[workflow.ServiceA](spec, "serviceA", serviceB)
+	serviceB := wf.Service[workflow.ServiceB](spec, "serviceb")
+	serviceA := wf.Service[workflow.ServiceA](spec, "servicea", serviceB)
 	apply_defaults(spec, serviceA)
 	apply_defaults(spec, serviceB)
 
