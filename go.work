@@ -3,6 +3,9 @@ go 1.22.1
 toolchain go1.22.1
 
 use (
+	./examples/twoservice/wiring
+	./examples/twoservice/workflow
+	./examples/twoservice/workloadgen
 	./examples/hotelreservation/wiring
   	./examples/uber/wiring
 	./examples/threeservice/wiring
