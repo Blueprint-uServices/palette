@@ -69,7 +69,10 @@ func (tm *TopologyModifier) Init() error {
 		graph_vert := tm.Graph[name]
 		vert_info := tm.Services[name]
 
+		fmt.Println("Service")
+		fmt.Println(name)
 		for _, api := range s.APIs {
+			fmt.Println(api.ID)
 			vert_info.APIs[api.Name] = true
 			// Add API specific properties
 			vert_info.Properties[api.Name+".exec"] = api.Exec
@@ -91,7 +94,7 @@ func (tm *TopologyModifier) Init() error {
 					tm.Services[edge.SrcVertex].Edges[edge.DstVertex] = edge
 
 					// Ensure that the API is present in the callee
-					callee.APIs[api.Name] = true
+					callee.APIs[oc.APIName] = true
 					tm.Services[oc.ServiceName] = callee
 
 					// Update the ancestor graph
@@ -152,11 +155,6 @@ func (tm *TopologyModifier) Remove(name string, create_new_edges bool) error {
 		return errors.New(fmt.Sprintf("Service with name %s does not exist", name))
 	}
 	v := tm.Services[name]
-
-	// Remove vertex as ancestor from all of its children
-	// for _, child := range v.Edges {
-	// 	delete(tm.Ancestors[child.DstVertex], v.Id)
-	// }
 
 	var incoming_edges []*Edge
 
@@ -302,13 +300,6 @@ func (tm *TopologyModifier) Merge(name1 string, name2 string) {
 
 	// Add merged vertex to topology
 	tm.addVertexToTopo(&new_vertex, vertex1, vertex2)
-
-	// // Add new dependencies to graph
-	// tm.addAllDependencies(&new_vertex, vertex1, vertex2)
-
-	// // Remove old dependencies
-	// tm.removeDependencies(vertex1)
-	// tm.removeDependencies(vertex2)
 }
 
 // func (tm *TopologyModifier) Merge(name1 string, name2 string) (*Vertex, error) {
@@ -515,23 +506,14 @@ func (tm *TopologyModifier) removeVertexFromTopo(vertex *Vertex) {
 
 func (tm *TopologyModifier) addEdgesToTopo(edges []*Edge) {
 	for _, edge := range edges {
-		tm.addEdgeToTopo(edge)
+		tm.Edges[edge.Name] = edge
 	}
-}
-
-func (tm *TopologyModifier) addEdgeToTopo(edge *Edge) {
-	tm.Edges[edge.Name] = edge
 }
 
 func (tm *TopologyModifier) removeEdgesFromTopo(edges map[string]*Edge) {
 	for _, edge := range edges {
-		tm.removeEdgeFromTopo(edge)
+		delete(tm.Edges, edge.Name)
 	}
-}
-
-func (tm *TopologyModifier) removeEdgeFromTopo(edge *Edge) {
-	// Remove edge from topology modifier
-	delete(tm.Edges, edge.Name)
 }
 
 func (tm *TopologyModifier) updateAncestorsInTopo(old_vertex *Vertex, merged_vertex *Vertex,
@@ -548,21 +530,21 @@ func (tm *TopologyModifier) updateAncestorsInTopo(old_vertex *Vertex, merged_ver
 
 func (tm *TopologyModifier) updateAncestorEdge(merged_vertex *Vertex, ancestor *Vertex, 
 		old_name1 string, old_name2 string) {
-	new_edges := []string{}
+	new_edges := []*Edge{}
 	for _, edge := range ancestor.Edges {
 		if (edge.DstVertex == old_name1 || edge.DstVertex == old_name2) {
 			delete(ancestor.Edges, edge.Name)
 			delete(tm.Edges, edge.Name)
 			delete(tm.Graph[ancestor.Id], edge.DstVertex)
-			updated_edge_name := GetEdgeName(ancestor.Id, edge.SrcOperation, merged_vertex.Id, edge.DstOperation)
-			new_edges = append(new_edges, updated_edge_name)
+			new_edge := newEdge(ancestor.Id, edge.SrcOperation, merged_vertex.Id, edge.DstOperation)
+			new_edges = append(new_edges, new_edge)
 		}
 	}
 
-	for _, new_edge_name := range new_edges {
-		updated_edge := merged_vertex.Edges[merged_vertex.Id]
-		ancestor.Edges[new_edge_name] = updated_edge
-		tm.Edges[new_edge_name] = updated_edge
+	for _, new_edge := range new_edges {
+		ancestor.Edges[new_edge.Name] = new_edge
+		tm.Edges[new_edge.Name] = new_edge
+
 		_, ok := tm.Ancestors[merged_vertex.Id]
 		if !ok {
 			tm.Ancestors[merged_vertex.Id] = make(map[string]bool)
@@ -579,17 +561,9 @@ func (tm *TopologyModifier) updateAncestorEdge(merged_vertex *Vertex, ancestor *
 
 func (tm *TopologyModifier) addAncestorsToTopo(vertex *Vertex, inbound []*Edge) {
 	for _, edge := range inbound {
-		tm.addAncestorToTopo(vertex, edge.SrcOperation)
+		tm.Ancestors[vertex.Id][edge.SrcOperation] = true
 	}
 }
-
-func (tm *TopologyModifier) addAncestorToTopo(vertex *Vertex, ancestor_name string) {
-	tm.Ancestors[vertex.Id][ancestor_name] = true
-}
-
-// func (tm *TopologyModifier) removeDependencies(vertex *Vertex) {
-// 	delete(tm.Graph, vertex.Id)
-// }
 
 func (tm *TopologyModifier) addAllDependencies(new_vertex *Vertex, 
 		old_vertex1 *Vertex,  old_vertex2 *Vertex) {
