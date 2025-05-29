@@ -4,8 +4,6 @@ import (
 	"context"
 	"math/rand"
 	"sync"
-
-	"github.com/blueprint-uservices/palette/runtime/mmul"
 )
 
 type ServiceA interface {
@@ -23,7 +21,7 @@ func NewServiceAImpl(ctx context.Context, serviceB ServiceB) (ServiceA, error) {
 func (s *ServiceAImpl) Foo(ctx context.Context, m int, n int, k int) (float64, error) {
 
 	var res float64
-	local_res := mmul.MatrixMultiply(m, n, k)
+	local_res := matmul(m, n, k)
 	res += local_res
 
 	choice := rand.Intn(100)

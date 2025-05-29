@@ -11,7 +11,6 @@ require (
 
 require (
 	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20250528164249-772aced0559e // indirect
-	github.com/blueprint-uservices/palette/runtime v0.0.0 // indirect
 	github.com/go-logr/logr v1.4.1 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/otiai10/copy v1.14.0 // indirect
@@ -35,5 +34,3 @@ require (
 replace github.com/blueprint-uservices/palette/twoservice/workflow => ../workflow
 
 replace github.com/blueprint-uservices/palette/twoservice/workloadgen => ../workloadgen
-
-replace github.com/blueprint-uservices/palette/runtime => ../../../runtime
