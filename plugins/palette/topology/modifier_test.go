@@ -1,7 +1,6 @@
 package topology_test
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
@@ -51,11 +50,6 @@ func TestMergeMiddleLeaf(t *testing.T) {
 	tm, err := topology.NewTopologyModifier(topo)
 	require.NoError(t, err)
 
-	fmt.Println(tm.Services["root"].APIs)
-	fmt.Println(tm.Services["middle1"].APIs)
-	fmt.Println(tm.Services["middle2"].APIs)
-	fmt.Println(tm.Services["leaf"].APIs)
-
 	tm.Merge("middle2", "leaf")
 	require.Equal(t, len(tm.Services), 3)
 	merged_vertex, ok := tm.Services["middle2_leaf"]
@@ -103,18 +97,88 @@ func TestMergeMiddleLeaf(t *testing.T) {
 
 	require.Equal(t, 1, len(merged_vertex.Edges))
 	for _, edge := range merged_vertex.Edges {
-		require.Equal(t, "leaf_api", edge.DstOperation, )
 		require.Equal(t, "middle2_api", edge.SrcOperation)
+		require.Equal(t, "leaf_api", edge.DstOperation)
 		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
-		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+		require.Equal(t, merged_vertex.Id, edge.DstVertex)
 	}
 
-	// API
-	// fmt.Println(merged_vertex.APIs)
 	require.Equal(t, 2, len(merged_vertex.APIs))
 	_, ok = merged_vertex.APIs["middle2_api"]
 	require.True(t, ok)
 	_, ok = merged_vertex.APIs["leaf_api"]
+	require.True(t, ok)
+}
+
+func TestMergeMiddleMiddle(t *testing.T) {
+	topo, err := topology.ParseTopology("many_services_topo.json")
+	require.NoError(t, err)
+	tm, err := topology.NewTopologyModifier(topo)
+	require.NoError(t, err)
+
+	tm.Merge("middle2", "middle1")
+	require.Equal(t, len(tm.Services), 3)
+	merged_vertex, ok := tm.Services["middle2_middle1"]
+	require.True(t, ok)
+	_, ok = tm.Services["root"]
+	require.True(t, ok)
+	_, ok = tm.Services["leaf"]
+	require.True(t, ok)
+
+	require.Equal(t, 3, len(tm.Edges))
+	edge_name := topology.GetEdgeName(merged_vertex.Id, "middle2_api", "leaf", "leaf_api")
+	edge, ok := tm.Edges[edge_name]
+	require.True(t, ok)
+	require.NotNil(t, edge)
+	edge_name = topology.GetEdgeName("root", "root_api", merged_vertex.Id, "middle1_api")
+	edge, ok = tm.Edges[edge_name]
+	require.True(t, ok)
+	require.NotNil(t, edge)
+	edge_name = topology.GetEdgeName(merged_vertex.Id, "middle1_api", merged_vertex.Id, "middle2_api")
+	edge, ok = tm.Edges[edge_name]
+	require.True(t, ok)
+	require.NotNil(t, edge)
+
+	require.Equal(t, 2, len(tm.Ancestors))
+	_, ok = tm.Ancestors[merged_vertex.Id]
+	require.True(t, ok)
+	_, ok = tm.Ancestors[merged_vertex.Id]["root"]
+	require.True(t, ok)
+	_, ok = tm.Ancestors["leaf"]
+	require.True(t, ok)
+	_, ok = tm.Ancestors["leaf"][merged_vertex.Id]
+	require.True(t, ok)
+	
+	require.Equal(t, 3, len(tm.Graph))
+	_, ok = tm.Graph[merged_vertex.Id]
+	require.True(t, ok)
+	require.Equal(t, 1, len(tm.Graph[merged_vertex.Id]))
+	_, ok = tm.Graph[merged_vertex.Id]["leaf"]
+	require.True(t, ok)
+	_, ok = tm.Graph["root"]
+	require.True(t, ok)
+	require.Equal(t, 1, len(tm.Graph["root"]))
+	_, ok = tm.Graph["root"][merged_vertex.Id]
+	require.True(t, ok)
+
+	require.Equal(t, 2, len(merged_vertex.Edges))
+	edge_name = topology.GetEdgeName(merged_vertex.Id, "middle1_api", merged_vertex.Id, "middle2_api")
+	edge = merged_vertex.Edges[edge_name]
+	require.Equal(t, "middle1_api", edge.SrcOperation)
+	require.Equal(t, "middle2_api", edge.DstOperation)
+	require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+	require.Equal(t, merged_vertex.Id, edge.DstVertex)
+	edge_name = topology.GetEdgeName(merged_vertex.Id, "middle2_api", "leaf", "leaf_api")
+	edge = merged_vertex.Edges[edge_name]
+	require.Equal(t, "middle2_api", edge.SrcOperation)
+	require.Equal(t, "leaf_api", edge.DstOperation)
+	require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+	require.Equal(t, "leaf", edge.DstVertex)
+
+	require.Equal(t, 2, len(merged_vertex.APIs))
+	_, ok = merged_vertex.APIs["middle1_api"]
+	require.True(t, ok)
+	_, ok = merged_vertex.APIs["middle2_api"]
 	require.True(t, ok)
 }
 
