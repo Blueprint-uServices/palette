@@ -31,7 +31,7 @@ func newEdge(src string, src_op string, dst string, dst_op string) *Edge {
 }
 
 func GetEdgeName(src string, src_op string, dst string, dst_op string) string {
-	return src + "." + src_op + "-" + dst + ".dst_op"
+	return src + "." + src_op + "-" + dst + "." + dst_op
 }
 
 type TopologyModifier struct {
@@ -272,16 +272,13 @@ func (tm *TopologyModifier) Merge(name1 string, name2 string) {
 	maps.Copy(new_vertex.APIs, vertex2.APIs)
 	maps.Copy(new_vertex.Properties, vertex1.Properties)
 	maps.Copy(new_vertex.Properties, vertex2.Properties)
+	// TODO: Turn this edge slice into a map so we can call Copy
 	for _, edge := range local {
 		new_vertex.Edges[edge.Name] = edge
 	}
 	for _, edge := range outbound {
 		new_vertex.Edges[edge.Name] = edge
 	}
-
-	// Remove old ancestors from topology
-	tm.removeAncestorsFromTopo(vertex1)
-	tm.removeAncestorsFromTopo(vertex2)
 
 	// Remove old edges from topology
 	tm.removeEdgesFromTopo(vertex1.Edges)
@@ -290,6 +287,10 @@ func (tm *TopologyModifier) Merge(name1 string, name2 string) {
 	// Remove old vertices from topology
 	tm.removeVertexFromTopo(vertex1)
 	tm.removeVertexFromTopo(vertex2)
+
+	// Update ancestors in topology
+	tm.updateAncestorsInTopo(vertex1, &new_vertex, name1, name2)
+	tm.updateAncestorsInTopo(vertex2, &new_vertex, name1, name2)
 
 	// Add edges to topology
 	tm.addEdgesToTopo(local)
@@ -300,7 +301,14 @@ func (tm *TopologyModifier) Merge(name1 string, name2 string) {
 	tm.addAncestorsToTopo(&new_vertex, inbound)
 
 	// Add merged vertex to topology
-	tm.addVertexToTopo(&new_vertex)
+	tm.addVertexToTopo(&new_vertex, vertex1, vertex2)
+
+	// // Add new dependencies to graph
+	// tm.addAllDependencies(&new_vertex, vertex1, vertex2)
+
+	// // Remove old dependencies
+	// tm.removeDependencies(vertex1)
+	// tm.removeDependencies(vertex2)
 }
 
 // func (tm *TopologyModifier) Merge(name1 string, name2 string) (*Vertex, error) {
@@ -466,16 +474,12 @@ func (tm *TopologyModifier) newInboundEdges(old_vertex_name string, new_vertex_n
 		local_map map[string]bool) []*Edge {
 	inbound := []*Edge{}
 
-	fmt.Println("Inbound")
-	fmt.Println(old_vertex_name)
 	for ancestor_name := range tm.Ancestors[old_vertex_name] {
 		for _, ancestor_edge := range tm.Services[ancestor_name].Edges {
 			_, is_local := local_map[old_vertex_name]
 			if ancestor_edge.DstVertex == old_vertex_name && !is_local {
 				new_inbound_edge := newEdge(ancestor_edge.SrcVertex, ancestor_edge.SrcOperation,
 					new_vertex_name, ancestor_edge.DstOperation)
-				fmt.Println(new_inbound_edge)
-				fmt.Println(local_map)
 				inbound = append(inbound, new_inbound_edge)
 			}
 		}
@@ -488,13 +492,10 @@ func (tm *TopologyModifier) newOutboundEdges(old_vertex_name string, new_vertex_
 		local_map map[string]bool) []*Edge {
 	outbound := []*Edge{}
 
-	fmt.Println("Inbound")
-	fmt.Println(old_vertex_name)
 	for _, edge := range tm.Services[old_vertex_name].Edges {
 		_, is_local := local_map[old_vertex_name]
 		if !is_local {
 			new_outbound_edge := newEdge(new_vertex_name, edge.SrcOperation, edge.DstVertex, edge.DstOperation)
-			fmt.Println(new_outbound_edge)
 			outbound = append(outbound, new_outbound_edge)
 		}
 	}
@@ -502,9 +503,9 @@ func (tm *TopologyModifier) newOutboundEdges(old_vertex_name string, new_vertex_
 	return outbound
 }
 
-func (tm *TopologyModifier) addVertexToTopo(vertex *Vertex) {
-	tm.Services[vertex.Id] = vertex
-	tm.Graph[vertex.Id] = make(map[string]bool)
+func (tm *TopologyModifier) addVertexToTopo(new_vertex *Vertex, old_vertex1 *Vertex, old_vertex2 *Vertex) {
+	tm.Services[new_vertex.Id] = new_vertex
+	tm.addAllDependencies(new_vertex, old_vertex1, old_vertex2)
 }
 
 func (tm *TopologyModifier) removeVertexFromTopo(vertex *Vertex) {
@@ -533,8 +534,47 @@ func (tm *TopologyModifier) removeEdgeFromTopo(edge *Edge) {
 	delete(tm.Edges, edge.Name)
 }
 
-func (tm *TopologyModifier) removeAncestorsFromTopo(vertex *Vertex) {
-	delete(tm.Ancestors, vertex.Id)
+func (tm *TopologyModifier) updateAncestorsInTopo(old_vertex *Vertex, merged_vertex *Vertex,
+		old_name1 string, old_name2 string) {
+	for ancestor_name := range tm.Ancestors[old_vertex.Id] {
+		ancestor, ok := tm.Services[ancestor_name]
+		if ok {
+			tm.updateAncestorEdge(merged_vertex, ancestor, old_name1, old_name2)
+		}
+	}
+
+	delete(tm.Ancestors, old_vertex.Id)
+}
+
+func (tm *TopologyModifier) updateAncestorEdge(merged_vertex *Vertex, ancestor *Vertex, 
+		old_name1 string, old_name2 string) {
+	new_edges := []string{}
+	for _, edge := range ancestor.Edges {
+		if (edge.DstVertex == old_name1 || edge.DstVertex == old_name2) {
+			delete(ancestor.Edges, edge.Name)
+			delete(tm.Edges, edge.Name)
+			delete(tm.Graph[ancestor.Id], edge.DstVertex)
+			updated_edge_name := GetEdgeName(ancestor.Id, edge.SrcOperation, merged_vertex.Id, edge.DstOperation)
+			new_edges = append(new_edges, updated_edge_name)
+		}
+	}
+
+	for _, new_edge_name := range new_edges {
+		updated_edge := merged_vertex.Edges[merged_vertex.Id]
+		ancestor.Edges[new_edge_name] = updated_edge
+		tm.Edges[new_edge_name] = updated_edge
+		_, ok := tm.Ancestors[merged_vertex.Id]
+		if !ok {
+			tm.Ancestors[merged_vertex.Id] = make(map[string]bool)
+		} 
+		tm.Ancestors[merged_vertex.Id][ancestor.Id] = true
+		
+		_, ok = tm.Graph[ancestor.Id]
+		if !ok {
+			tm.Graph[ancestor.Id] = make(map[string]bool)
+		}
+		tm.Graph[ancestor.Id][merged_vertex.Id] = true
+	}
 }
 
 func (tm *TopologyModifier) addAncestorsToTopo(vertex *Vertex, inbound []*Edge) {
@@ -545,4 +585,25 @@ func (tm *TopologyModifier) addAncestorsToTopo(vertex *Vertex, inbound []*Edge) 
 
 func (tm *TopologyModifier) addAncestorToTopo(vertex *Vertex, ancestor_name string) {
 	tm.Ancestors[vertex.Id][ancestor_name] = true
+}
+
+// func (tm *TopologyModifier) removeDependencies(vertex *Vertex) {
+// 	delete(tm.Graph, vertex.Id)
+// }
+
+func (tm *TopologyModifier) addAllDependencies(new_vertex *Vertex, 
+		old_vertex1 *Vertex,  old_vertex2 *Vertex) {
+	
+	tm.addDependenciesVertex(old_vertex1, new_vertex)
+	tm.addDependenciesVertex(old_vertex2, new_vertex)
+}
+
+func (tm *TopologyModifier) addDependenciesVertex(old_vertex *Vertex, new_vertex *Vertex) {
+	for dependency, _ := range tm.Graph[old_vertex.Id] {
+		_, ok := tm.Graph[new_vertex.Id]
+		if !ok {
+			tm.Graph[new_vertex.Id] = make(map[string]bool)
+		}
+		tm.Graph[new_vertex.Id][dependency] = true
+	}
 }

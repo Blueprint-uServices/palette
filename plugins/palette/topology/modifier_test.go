@@ -15,45 +15,90 @@ func TestMerge(t *testing.T) {
 	require.NoError(t, err)
 
 	tm.Merge("parent", "child")
+	require.Equal(t, 1, len(tm.Services))
 	merged_vertex, ok := tm.Services["parent_child"]
-	fmt.Println(tm.Services)
 	require.True(t, ok)
-	require.Equal(t, len(tm.Services), 1)
 
-	require.Equal(t, len(tm.Edges), 1)
+	require.Equal(t, 1, len(tm.Edges))
 	edge_name := topology.GetEdgeName(merged_vertex.Id, "parent_api", merged_vertex.Id, "child_api")
 	_, ok = tm.Edges[edge_name]
 	require.True(t, ok)
-	
-	require.Equal(t, len(tm.Ancestors), 0)
 
-	require.Equal(t, len(tm.Graph), 1)
+	require.Equal(t, 0, len(tm.Ancestors))
+
+	require.Equal(t, 0, len(tm.Graph))
 	_, ok = tm.Graph[merged_vertex.Id]
-	require.True(t, ok)
-	require.Equal(t, len(tm.Graph[merged_vertex.Id]), 0)
 
 	require.Equal(t, len(merged_vertex.Edges), 1)
 	for _, edge := range merged_vertex.Edges {
-		require.Equal(t, edge.DstOperation, "child_api")
-		require.Equal(t, edge.SrcOperation, "parent_api")
-		require.Equal(t, edge.SrcVertex, merged_vertex.Id)
-		require.Equal(t, edge.SrcVertex, merged_vertex.Id)
+		require.Equal(t, "child_api", edge.DstOperation)
+		require.Equal(t, "parent_api", edge.SrcOperation)
+		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
 	}
-	
+
 	// API
-	require.Equal(t, len(merged_vertex.APIs), 2)
+	require.Equal(t, 2, len(merged_vertex.APIs))
 	_, ok = merged_vertex.APIs["parent_api"]
 	require.True(t, ok)
 	_, ok = merged_vertex.APIs["child_api"]
 	require.True(t, ok)
 }
 
-// func TestMergeMiddle(t *testing.T) {
-// 	topo, err := topology.ParseTopology("many_services_topo.json")
-// 	require.NoError(t, err)
-// 	tm, err := topology.NewTopologyModifier(topo)
-// 	require.NoError(t, err)
-// }
+func TestMergeMiddleLeaf(t *testing.T) {
+	topo, err := topology.ParseTopology("many_services_topo.json")
+	require.NoError(t, err)
+	tm, err := topology.NewTopologyModifier(topo)
+	require.NoError(t, err)
+
+	tm.Merge("middle", "leaf")
+	require.Equal(t, len(tm.Services), 2)
+	merged_vertex, ok := tm.Services["middle_leaf"]
+	require.True(t, ok)
+	_, ok = tm.Services["root"]
+	require.True(t, ok)
+
+	require.Equal(t, 2, len(tm.Edges))
+	edge_name := topology.GetEdgeName(merged_vertex.Id, "middle_api", merged_vertex.Id, "leaf_api")
+	_, ok = tm.Edges[edge_name]
+	require.True(t, ok)
+	edge_name = topology.GetEdgeName("root", "root_api", merged_vertex.Id, "middle_api")
+	_, ok = tm.Edges[edge_name]
+	require.True(t, ok)
+
+	require.Equal(t, 1, len(tm.Ancestors))
+	_, ok = tm.Ancestors["middle_leaf"]
+	require.True(t, ok)
+	_, ok = tm.Ancestors["middle_leaf"]["root"]
+	require.True(t, ok)
+
+	require.Equal(t, 1, len(tm.Graph))
+	_, ok = tm.Graph[merged_vertex.Id]
+	require.False(t, ok)
+	_, ok = tm.Graph["root"]
+	require.True(t, ok)
+	require.Equal(t, 1, len(tm.Graph["root"]))
+	_, ok = tm.Graph["root"][merged_vertex.Id]
+	require.True(t, ok)
+
+	require.Equal(t, 1, len(merged_vertex.Edges))
+	for _, edge := range merged_vertex.Edges {
+		require.Equal(t, "leaf_api", edge.DstOperation, )
+		require.Equal(t, "middle_api", edge.SrcOperation)
+		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+		require.Equal(t, merged_vertex.Id, edge.SrcVertex)
+	}
+
+	// API
+	fmt.Println(merged_vertex.APIs)
+	require.Equal(t, 3, len(merged_vertex.APIs))
+	_, ok = merged_vertex.APIs["root_api"]
+	require.True(t, ok)
+	_, ok = merged_vertex.APIs["middle_api"]
+	require.True(t, ok)
+	_, ok = merged_vertex.APIs["leaf_api"]
+	require.True(t, ok)
+}
 
 // func TestMergeManyAncestors(t *testing.T) {
 // 	topo, err := topology.ParseTopology("many_ancestors_topo.json")
@@ -69,7 +114,7 @@ func TestMerge(t *testing.T) {
 // 	require.NoError(t, err)
 
 // 	tm.Remove("child", false)
-	
+
 // 	require.Equal(t, len(tm.Services), 1)
 // 	root, ok := tm.Services["parent"]
 // 	require.True(t, ok)
