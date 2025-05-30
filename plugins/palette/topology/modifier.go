@@ -238,3 +238,8 @@ func (tm *TopologyModifier) connectParentsChildren(incoming map[string]*Edge,
 		}
 	}
 }
+
+func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
+	// TODO: Implement this
+	return tm.t, nil
+}
