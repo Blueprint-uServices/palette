@@ -62,20 +62,19 @@ func (tm *TopologyModifier) PrintGraph() {
 			}
 			fmt.Println("    Outgoing: ")
 			for _, edge := range vertex.Outgoing {
-				fmt.Printf("     \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				fmt.Printf("      \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
 				for key, property := range edge.Properties {
 					fmt.Printf("        %s:%f\n", key, property)	
 				}
 			}
 			fmt.Println("    Incoming: ")
 			for _, edge := range vertex.Incoming {
-				fmt.Printf("     \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				fmt.Printf("      \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
 				for key, property := range edge.Properties {
 					fmt.Printf("        %s:%f\n", key, property)	
 				}
 			}
 		}
-		fmt.Println()
 	}
 }
 
