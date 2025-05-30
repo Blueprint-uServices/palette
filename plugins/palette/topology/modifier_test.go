@@ -12,7 +12,7 @@ func TestMerge(t *testing.T) {
 	require.NoError(t, err)
 	tm, err := topology.NewTopologyModifier(topo)
 	require.NoError(t, err)
-
+	tm.RemovePartition("middle1", true)
 	tm.PrintGraph()
 }
 

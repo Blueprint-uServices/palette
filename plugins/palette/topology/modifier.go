@@ -2,6 +2,7 @@ package topology
 
 import (
 	"fmt"
+	"maps"
 )
 
 type Edge struct {
@@ -51,17 +52,27 @@ func GetEdgeId(src_vertex string, dst_vertex string) string {
 
 func (tm *TopologyModifier) PrintGraph() {
 	for _, partition := range tm.Partitions {
-		fmt.Println("Partition: " + partition.Id)
+		fmt.Println("\033[32mPartition: " + partition.Id + "\033[0m")
 
 		for _, vertex := range partition.Vertices {
-			fmt.Println("  Vertex: " + vertex.Id)
+			fmt.Println("  \033[34mVertex: " + vertex.Id + "\033[0m")
+			fmt.Println("    Properties: ")
+			for key, property := range vertex.Properties {
+				fmt.Printf("      %s:%f\n", key, property)	
+			}
 			fmt.Println("    Outgoing: ")
 			for _, edge := range vertex.Outgoing {
-				fmt.Printf("      %s->%s\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				fmt.Printf("     \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				for key, property := range edge.Properties {
+					fmt.Printf("        %s:%f\n", key, property)	
+				}
 			}
 			fmt.Println("    Incoming: ")
 			for _, edge := range vertex.Incoming {
-				fmt.Printf("      %s->%s\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				fmt.Printf("     \033[35m%s->%s\033[0m\n", edge.SrcVertex.Id, edge.DstVertex.Id)
+				for key, property := range edge.Properties {
+					fmt.Printf("        %s:%f\n", key, property)	
+				}
 			}
 		}
 		fmt.Println()
@@ -79,6 +90,8 @@ func (tm *TopologyModifier) Init() error {
 				Outgoing:   make(map[string]*Edge),
 				Incoming: make(map[string]*Edge),
 				Properties: make(map[string]float64)}
+			vertex.Properties["calls"] = float64(api.Calls)
+			vertex.Properties["exec"] = api.Exec
 			partition.Vertices[vertex.Id] = &vertex
 			tm.Vertices[vertex.Id] = &vertex
 		}
@@ -115,50 +128,66 @@ func (tm *TopologyModifier) Init() error {
 	return nil
 }
 
-func (tm *TopologyModifier) RemoveEdge(src_partition string, src_vertex string, 
+func (tm *TopologyModifier) RemoveEdge(src_partition_id string, src_vertex_id string, 
 		dst_partition string, dst_vertex string) {
-	edge_id := GetEdgeId(src_vertex, dst_vertex)
+	edge_id := GetEdgeId(src_vertex_id, dst_vertex)
 	
 	// Remove edge in caller
-	delete(tm.Partitions[src_partition].Vertices[src_vertex].Outgoing, edge_id)
+	delete(tm.Vertices[src_vertex_id].Outgoing, edge_id)
 	// Remove edge in callee
-	delete(tm.Partitions[dst_partition].Vertices[dst_vertex].Incoming, edge_id)
+	delete(tm.Vertices[dst_vertex].Incoming, edge_id)
 
 	// Remove edge in topology
 	delete(tm.Edges, edge_id)
 }
 
-func (tm *TopologyModifier) RemoveVertex(partition string, vertex string) {
+func (tm *TopologyModifier) RemoveVertex(partition_id string, vertex_id string, connect bool) {
+	vertex := tm.Vertices[vertex_id]
+	old_incoming := map[string]*Edge{}
+	old_outgoing := map[string]*Edge{}
+	maps.Copy(old_incoming, vertex.Incoming)
+	maps.Copy(old_outgoing, vertex.Outgoing)
+	
 	// Remove all outgoing
-	for _, edge := range tm.Partitions[partition].Vertices[vertex].Outgoing {
+	for _, edge := range tm.Vertices[vertex_id].Outgoing {
 		tm.RemoveEdge(edge.SrcVertex.Partition, edge.SrcVertex.Id, 
 			edge.DstVertex.Partition, edge.DstVertex.Id)
 		
 		// The destination vertex is now a dangling so remove it
 		dst_vertex := tm.Vertices[edge.DstVertex.Id]
 		n_incoming := len(dst_vertex.Incoming)
-		if n_incoming == 0 {
-			tm.RemoveVertex(dst_vertex.Partition, dst_vertex.Id)
+		if !connect && n_incoming == 0 {
+			tm.RemoveVertex(dst_vertex.Partition, dst_vertex.Id, false)
+
+			// If there are no more vertices in this partition remove partition
+			if len(tm.Partitions[dst_vertex.Partition].Vertices) == 0 {
+				delete(tm.Partitions, dst_vertex.Partition)
+			}
 		}
 	}
 
 	// Remove all incoming
-	for _, edge := range tm.Partitions[partition].Vertices[vertex].Incoming {
+	for _, edge := range tm.Vertices[vertex_id].Incoming {
 		tm.RemoveEdge(edge.SrcVertex.Partition, edge.SrcVertex.Id, 
 			edge.DstVertex.Partition, edge.DstVertex.Id)
 	}
 
-	// Remove this vertex
-	delete(tm.Partitions[partition].Vertices, vertex)
-	delete(tm.Vertices, vertex)
-}
-
-func (tm *TopologyModifier) RemovePartition(partition string) {
-	for _, vertex := range tm.Partitions[partition].Vertices {
-		tm.RemoveVertex(vertex.Partition, vertex.Id)
+	// Connect parents of this vertex to its children uf connect flag passed
+	if connect {
+		tm.connectParentsChildren(old_incoming, old_outgoing)
 	}
 
-	delete(tm.Partitions, partition)
+	// Remove this vertex
+	delete(tm.Partitions[partition_id].Vertices, vertex_id)
+	delete(tm.Vertices, vertex_id)
+}
+
+func (tm *TopologyModifier) RemovePartition(partition_id string, connect bool) {
+	for _, vertex := range tm.Partitions[partition_id].Vertices {
+		tm.RemoveVertex(vertex.Partition, vertex.Id, connect)
+	}
+
+	delete(tm.Partitions, partition_id)
 }
 
 func (tm *TopologyModifier) MergePartitions(partition1_name string, partition2_name string) {
@@ -181,4 +210,31 @@ func (tm *TopologyModifier) MergePartitions(partition1_name string, partition2_n
 	// Delete old partitions from topology modifier
 	delete(tm.Partitions, partition1_name)
 	delete(tm.Partitions, partition2_name)
+}
+
+func (tm *TopologyModifier) connectParentsChildren(incoming map[string]*Edge, 
+		outgoing map[string]*Edge) {
+	fmt.Println(incoming)
+	fmt.Println(outgoing)
+	for _, in_edge := range incoming {
+		parent := in_edge.SrcVertex
+		for _, out_edge := range outgoing {
+			child := out_edge.DstVertex
+			// Create a new edge
+			new_edge_id := GetEdgeId(parent.Id, child.Id)
+			new_edge := Edge{Id: new_edge_id, 
+				SrcVertex: parent, 
+				DstVertex: child, 
+				Properties: make(map[string]float64)}
+
+			// Calculate new probability
+			new_prob := in_edge.Properties["probability"] * out_edge.Properties["probability"]
+			new_edge.Properties["probability"] = new_prob
+			
+			// Update edge maps
+			parent.Outgoing[new_edge_id] = &new_edge
+			child.Incoming[new_edge_id] = &new_edge
+			tm.Edges[new_edge_id] = &new_edge
+		}
+	}
 }
