@@ -1,7 +1,6 @@
 package opentelemetry
 
 import (
-	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -14,84 +13,6 @@ import (
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
-
-type APIState struct {
-	ID               string
-	IsConcurrent     bool
-	ChildrenOutcalls map[string]bool
-}
-
-func newAPIState(ID string, isConcurrent bool) *APIState {
-	return &APIState{ID: ID, IsConcurrent: isConcurrent, ChildrenOutcalls: make(map[string]bool)}
-}
-
-func genStateID(outcalls []string) string {
-	if len(outcalls) == 0 {
-		return "leaf"
-	}
-	slices.Sort[[]string](outcalls)
-	return strings.Join(outcalls, "||")
-}
-
-func (a *APIState) AddOutCalls(children []string) {
-	for _, child := range children {
-		a.ChildrenOutcalls[child] = true
-	}
-}
-
-type StateStats struct {
-	Count            int64
-	TransitionCounts map[string]int64
-}
-
-type FSM struct {
-	States map[string]*APIState   // All possible states for the API
-	SStats map[string]*StateStats // Statistics stored for a state
-}
-
-func newFSM() *FSM {
-	fsm := &FSM{States: make(map[string]*APIState), SStats: make(map[string]*StateStats)}
-	fsm.States["start"] = newAPIState("start", false) // Add a default start state
-	fsm.SStats["start"] = &StateStats{TransitionCounts: make(map[string]int64)}
-	return fsm
-}
-
-func (f *FSM) UpdateStateCounts(src_state string, dst_state string) {
-	src_stats := f.SStats[src_state]
-	dst_stats := f.SStats[dst_state]
-	dst_stats.Count += 1
-	if v, ok := src_stats.TransitionCounts[dst_state]; !ok {
-		src_stats.TransitionCounts[dst_state] = 1
-	} else {
-		src_stats.TransitionCounts[dst_state] = v + 1
-	}
-}
-
-func (f *FSM) AddNewState(state *APIState) {
-	f.States[state.ID] = state
-	f.SStats[state.ID] = &StateStats{TransitionCounts: make(map[string]int64)}
-}
-
-func (f *FSM) visit(name string, visited map[string]bool) {
-	if _, ok := visited[name]; ok {
-		return
-	}
-	visited[name] = true
-	stats := f.SStats[name]
-	fmt.Println("Total ", name, " visits: ", stats.Count)
-	for dst_name, count := range stats.TransitionCounts {
-		fmt.Println(name, "->", dst_name, " : ", count)
-	}
-	for dst_name, _ := range stats.TransitionCounts {
-		f.visit(dst_name, visited)
-	}
-}
-
-func (f *FSM) Print() {
-	start_state := "start"
-	visited := make(map[string]bool)
-	f.visit(start_state, visited)
-}
 
 type OutcallStats struct {
 	ServiceName string
@@ -232,16 +153,17 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		}
 		return 1
 	})
-	concurrency_threshold := uint64(100)
 	isConcurrent := func(s1 *Span, s2 *Span) bool {
 		if s1 == nil || s2 == nil {
 			return true
 		}
-		return (s2.StartTime - s1.StartTime) < concurrency_threshold
+		return s2.StartTime < (s1.StartTime + s1.Duration)
 	}
 
 	// Start from the existing start state
 	prev_state := "start"
+	prev_stats := api_stats.FSM.SStats[prev_state]
+	prev_stats.Count += 1
 	var prev_span *Span
 	var pending_children []string
 	for _, c := range children {
@@ -379,6 +301,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 			}
 
 			service.APIs = append(service.APIs, api)
+			api_stats.FSM.EnforceHappenedBeforeRelationship()
 			api_stats.FSM.Print()
 		}
 
