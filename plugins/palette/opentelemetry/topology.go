@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ type APIStats struct {
 	Calls    int
 	Execs    []float64
 	OutCalls map[string]*OutcallStats
+	FSM      *FSM
 }
 
 func (a *APIStats) CalcExec() float64 {
@@ -110,7 +112,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	// Get the operation level stats objects
 	api_name := sanitizeOpName(span.OperationName)
 	if _, ok := stats.APIs[api_name]; !ok {
-		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats)}
+		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
 	api_stats := stats.APIs[api_name]
 	// Increment the total number of calls
@@ -144,7 +146,59 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		outcall_stats.Calls += 1
 	}
 
-	// TODO: Check outcalls concurrency
+	// Sort all children based on start time
+	slices.SortFunc(children, func(a Span, b Span) int {
+		if a.StartTime < b.StartTime {
+			return -1
+		}
+		return 1
+	})
+	isConcurrent := func(s1 *Span, s2 *Span) bool {
+		if s1 == nil || s2 == nil {
+			return true
+		}
+		return s2.StartTime < (s1.StartTime + s1.Duration)
+	}
+
+	// Start from the existing start state
+	prev_state := "start"
+	prev_stats := api_stats.FSM.SStats[prev_state]
+	prev_stats.Count += 1
+	var prev_span *Span
+	var pending_children []string
+	for _, c := range children {
+		c_service := procMap[c.Process]
+		child_opname := sanitizeOpName(c.OperationName)
+		oc_id := getOutCallID(c_service, child_opname)
+		if isConcurrent(prev_span, &c) {
+			pending_children = append(pending_children, oc_id)
+		} else {
+			state_id := genStateID(pending_children)
+			if _, ok := api_stats.FSM.States[state_id]; !ok {
+				concurrency := len(pending_children) > 1
+				new_state := newAPIState(state_id, concurrency)
+				new_state.AddOutCalls(pending_children)
+				api_stats.FSM.AddNewState(new_state)
+			}
+
+			// Update transition from previous state to this new state
+			api_stats.FSM.UpdateStateCounts(prev_state, state_id)
+
+			// Reset pending children
+			pending_children = []string{oc_id}
+			prev_state = state_id
+		}
+
+		prev_span = &c
+	}
+	final_state_id := genStateID(pending_children)
+	if _, ok := api_stats.FSM.States[final_state_id]; !ok {
+		concurrency := len(pending_children) > 1
+		final_state := newAPIState(final_state_id, concurrency)
+		final_state.AddOutCalls(pending_children)
+		api_stats.FSM.AddNewState(final_state)
+	}
+	api_stats.FSM.UpdateStateCounts(prev_state, final_state_id)
 
 	api_stats.Execs = append(api_stats.Execs, float64(exec))
 }
@@ -245,8 +299,32 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 
 				api.Outcalls = append(api.Outcalls, oc)
 			}
+			api_stats.FSM.EnforceHappenedBeforeRelationship()
+			for state, state_data := range api_stats.FSM.States {
+				stats := api_stats.FSM.SStats[state]
+				s := topology.State{}
+				s.ID = state_data.ID
+				s.IsConcurrent = state_data.IsConcurrent
+				s.Count = stats.Count
+				for child, _ := range state_data.ChildrenOutcalls {
+					fsm_oc := topology.FSMOutcall{}
+					fsm_oc.Name = child
+					individual_count := stats.IndividualCounts[child]
+					fsm_oc.Probability = float64(individual_count) / float64(stats.Count)
+					s.Outcalls = append(s.Outcalls, fsm_oc)
+				}
+				for child, val := range stats.TransitionCounts {
+					transition := topology.Transition{}
+					transition.NextState = child
+					transition.Probability = float64(val) / float64(stats.Count)
+					s.Transitions = append(s.Transitions, transition)
+				}
+
+				api.PFA = append(api.PFA, s)
+			}
 
 			service.APIs = append(service.APIs, api)
+
 		}
 
 		topo.Services = append(topo.Services, service)
