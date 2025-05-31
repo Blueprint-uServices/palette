@@ -301,6 +301,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 			}
 
 			service.APIs = append(service.APIs, api)
+			log.Println("Printing stats for", name+"."+api_name)
 			api_stats.FSM.EnforceHappenedBeforeRelationship()
 			api_stats.FSM.Print()
 		}
