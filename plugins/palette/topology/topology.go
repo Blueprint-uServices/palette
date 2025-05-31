@@ -19,6 +19,7 @@ type API struct {
 	Calls    int       `json:"calls"`
 	Exec     float64   `json:"exec"`
 	Outcalls []Outcall `json:"children"`
+	PFA      []State   `json:"pfa"`
 }
 
 type Service struct {
@@ -38,6 +39,7 @@ func (t *Topology) WriteToFile(filename string) error {
 	defer file.Close()
 
 	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
 
 	err = encoder.Encode(t)
 

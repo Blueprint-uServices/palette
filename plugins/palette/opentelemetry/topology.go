@@ -299,11 +299,32 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 
 				api.Outcalls = append(api.Outcalls, oc)
 			}
+			api_stats.FSM.EnforceHappenedBeforeRelationship()
+			for state, state_data := range api_stats.FSM.States {
+				stats := api_stats.FSM.SStats[state]
+				s := topology.State{}
+				s.ID = state_data.ID
+				s.IsConcurrent = state_data.IsConcurrent
+				s.Count = stats.Count
+				for child, _ := range state_data.ChildrenOutcalls {
+					fsm_oc := topology.FSMOutcall{}
+					fsm_oc.Name = child
+					individual_count := stats.IndividualCounts[child]
+					fsm_oc.Probability = float64(individual_count) / float64(stats.Count)
+					s.Outcalls = append(s.Outcalls, fsm_oc)
+				}
+				for child, val := range stats.TransitionCounts {
+					transition := topology.Transition{}
+					transition.NextState = child
+					transition.Probability = float64(val) / float64(stats.Count)
+					s.Transitions = append(s.Transitions, transition)
+				}
+
+				api.PFA = append(api.PFA, s)
+			}
 
 			service.APIs = append(service.APIs, api)
-			log.Println("Printing stats for", name+"."+api_name)
-			api_stats.FSM.EnforceHappenedBeforeRelationship()
-			api_stats.FSM.Print()
+
 		}
 
 		topo.Services = append(topo.Services, service)
