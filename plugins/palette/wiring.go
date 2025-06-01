@@ -2,6 +2,7 @@ package palette
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
@@ -10,6 +11,7 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/benchmark"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
+	"github.com/blueprint-uservices/palette/plugins/palette/workloadgen"
 	"golang.org/x/exp/slog"
 )
 
@@ -17,6 +19,15 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	msgsize := 64
 	resultsize := 64
 	var service_names []string
+	// Cleanup artifacts from any previously existing runs
+	err := os.RemoveAll(output_dir)
+	if err != nil {
+		return service_names, err
+	}
+	err = os.MkdirAll(output_dir, 0755)
+	if err != nil {
+		return service_names, err
+	}
 	slog.Info("Generating benchmark file if required")
 	B, err := benchmark.NewBenchmark("bmark.csv")
 	if err != nil {
@@ -82,6 +93,34 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 
 	}
 	return service_names, nil
+}
+
+func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpec, output_dir string, pkgName string) ([]string, error) {
+	var services []string
+	// Cleanup artifacts from any previously existing runs
+	err := os.RemoveAll(output_dir)
+	if err != nil {
+		return services, err
+	}
+	err = os.MkdirAll(output_dir, 0755)
+	if err != nil {
+		return services, err
+	}
+	wrk_g := workloadgen.NewWorkloadGenerator(output_dir, pkgName)
+	feSpec := &workloadgen.FrontendServiceSpec{}
+	feSpec.CSpec = service_spec
+
+	err = wrk_g.GenerateProcess(feSpec)
+	if err != nil {
+		return services, err
+	}
+
+	err = wrk_g.GenerateModFile("workloadgen")
+	if err != nil {
+		return services, err
+	}
+
+	return services, nil
 }
 
 func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
