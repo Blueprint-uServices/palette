@@ -5,6 +5,9 @@ package {{.Package}}
 
 import (
 	"context"
+	{{if .Spec.HasOutcalls -}}
+	"math/rand"
+	{{end -}}
 	"github.com/blueprint-uservices/palette/runtime/mmul"
 )
 
