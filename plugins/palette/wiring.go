@@ -18,6 +18,12 @@ import (
 	"golang.org/x/exp/slog"
 )
 
+func getSanitizedServiceName(s string) string {
+	s = strings.ReplaceAll(s, "_proc", "")
+	s = strings.ReplaceAll(s, "unknown_service:", "")
+	return s
+}
+
 func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
 	msgsize := 64
 	resultsize := 64
@@ -40,7 +46,8 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	G := workflowgen.NewGenerator(output_dir, pkgName)
 	all_services := make(map[string]*workflowgen.ServiceSpec)
 	for _, service := range topo.Services {
-		slog.Info(fmt.Sprintf("Processing service %s", service.Name))
+		service_name := getSanitizedServiceName(service.Name)
+		slog.Info(fmt.Sprintf("Processing service %s", service_name))
 		spec := &workflowgen.ServiceSpec{}
 		has_outcalls := false
 		dependencies := make(map[string]bool)
@@ -51,10 +58,11 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 			outcalls := []workflowgen.Outcall{}
 			for _, outcall := range api.Outcalls {
 				has_outcalls = true
-				dependencies[outcall.ServiceName] = true
+				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
+				dependencies[outcall_service_name] = true
 				o := workflowgen.Outcall{}
 				o.APIName = strings.Title(outcall.APIName)
-				o.ServiceName = outcall.ServiceName
+				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
 				outcalls = append(outcalls, o)
@@ -67,10 +75,10 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 			apiInfo.ResultSize = int64(resultsize)
 			api_configs[api.Name] = apiInfo
 		}
-		all_services[service.Name] = spec
+		all_services[service_name] = spec
 		spec.Dependencies = dependencies
 		spec.APIConfigs = api_configs
-		spec.Name = service.Name
+		spec.Name = service_name
 		spec.HasOutcalls = has_outcalls
 	}
 	for name, spec := range all_services {
