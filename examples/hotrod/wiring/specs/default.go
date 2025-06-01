@@ -54,7 +54,7 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Topology has ", len(topo.Services), " services")
 
 	log.Println("Creating the workflow")
-	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/hotrod/workflow")
+	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/hotrod/workflow", "driver")
 	if err != nil {
 		return services, err
 	}

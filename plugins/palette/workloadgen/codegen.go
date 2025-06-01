@@ -75,6 +75,8 @@ go 1.21
 require workflow v0.0.0
 
 replace workflow => ../workflow
+
+replace github.com/blueprint-uservices/palette/runtime v0.0.0 => ../../../../runtime
 `
 
 var wrkTemplate = `// Workload generator generated for Blueprint using the Cerulean plugin
@@ -126,7 +128,7 @@ func statWrapper(fn FnType) workload.Stat {
 }
 
 {{$cspec := .Spec}}
-{{range $_, $f := .Spec.CSpec.Iface.Methods}}
+{{range $_, $f := .Spec.CSpec.APIConfigs}}
 func (w *workloadImpl) Run{{$f.Name}}(ctx context.Context) workload.Stat {
 	data := GenData(64)
 	return statWrapper(func() error {
@@ -140,7 +142,7 @@ func (w *workloadImpl) Run{{$f.Name}}(ctx context.Context) workload.Stat {
 func (w *workloadImpl) Run(ctx context.Context) error {
 	wrk := workload.NewWorkload()
 	// Configure the workload with the client side generators for the various APIs and their respective proportions
-	{{range $_, $f := .Spec.CSpec.Iface.Methods}}
+	{{range $_, $f := .Spec.CSpec.APIConfigs}}
 	if *flag_{{$f.Name}} != 0 {
 		wrk.AddAPI("{{$f.Name}}", w.Run{{$f.Name}}, *flag_{{$f.Name}})
 	}
