@@ -23,7 +23,7 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	if err != nil {
 		return services, err
 	}
-	all_services, err := palette.CreateWorkflow(spec, t, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/threeservices/workflow")
+	all_services, err := palette.CreateWorkflow(spec, t, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/threeservices/workflow", "Service1")
 	if err != nil {
 		return services, err
 	}

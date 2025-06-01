@@ -11,5 +11,6 @@ func main() {
 		name,
 		specs.Default,
 		specs.Process,
+		specs.Regen,
 	)
 }

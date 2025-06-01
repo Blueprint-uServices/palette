@@ -5,9 +5,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/blueprint"
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/namespaceutil"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/coreplugins/pointer"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/goproc"
 	"github.com/blueprint-uservices/palette/plugins/palette/benchmark"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
@@ -15,7 +18,7 @@ import (
 	"golang.org/x/exp/slog"
 )
 
-func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string) ([]string, error) {
+func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
 	msgsize := 64
 	resultsize := 64
 	var service_names []string
@@ -81,6 +84,13 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	if err != nil {
 		return service_names, err
 	}
+
+	slog.Info(fmt.Sprintf("Generating workload specification for %s", workload_service))
+	wlservices, err := CreateWorkload(spec, all_services[workload_service], "workloadgen", "workloadgen")
+	if err != nil {
+		return service_names, err
+	}
+	service_names = append(service_names, wlservices...)
 	for name, service_spec := range all_services {
 		slog.Info(fmt.Sprintf("Instantiating workflow service %s", name))
 		serviceType := workflowgen.ServiceIfaceName(name)
@@ -119,6 +129,9 @@ func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpe
 	if err != nil {
 		return services, err
 	}
+
+	wlgen := addWorkloadToSpec(spec, "wlgen", service_spec.Name)
+	services = append(services, wlgen)
 
 	return services, nil
 }
@@ -162,4 +175,80 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 		return client, ns.Get(clientNext, &client.Wrapped)
 	})
 	return serviceName
+}
+
+func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) string {
+
+	serviceName := name + ".service"
+	procName := name + ".proc"
+	wlgenName := name
+
+	component := &workflowgen.ServiceSpec{}
+	dependencies := make(map[string]bool)
+	dependencies[dependency] = true
+	component.Dependencies = dependencies
+	component.HasOutcalls = true
+	component.Name = name
+	methods := make(map[string]workflowgen.APIInfo)
+	fn := workflowgen.APIInfo{}
+	fn.Name = "ImplementsRunWorkload"
+	fn.MsgSize = 64
+	fn.ResultSize = 64
+	methods["ImplementsRunWorkload"] = fn
+	component.APIConfigs = methods
+
+	// Define the service
+	addServiceToSpec(spec, component, "workloadgen", serviceName, "WorkloadProcess", "workloadgen", dependency)
+
+	// Wrap the service in a process
+	goproc.CreateProcess(spec, procName, serviceName)
+
+	// Define the workload gen node
+	spec.Define(wlgenName, &dynamicWorkloadGenerator{}, func(namespace wiring.Namespace) (ir.IRNode, error) {
+		w := newWorkloadGenerator(wlgenName, procName)
+
+		wlgenNamespace, err := namespaceutil.InstantiateNamespace(namespace, &dynamicWlgen{w})
+		if err != nil {
+			return nil, err
+		}
+
+		if err := wlgenNamespace.Get(procName, &w.ProcNode); err != nil {
+			return nil, err
+		}
+
+		return w, nil
+	})
+
+	return wlgenName
+}
+
+type dynamicWlgen struct {
+	*dynamicWorkloadGenerator
+}
+
+// Implements [wiring.NamespaceHandler]
+func (w *dynamicWlgen) Accepts(nodeType any) bool {
+	proc, isProcNode := nodeType.(*goproc.Process)
+	return isProcNode && proc.InstanceName == w.ProcName
+}
+
+// Implements [wiring.NamespaceHandler]
+func (w *dynamicWlgen) AddEdge(name string, edge ir.IRNode) error {
+	// Ignore
+	return nil
+}
+
+// Implements [wiring.NamespaceHandler]
+func (w *dynamicWlgen) AddNode(name string, node ir.IRNode) error {
+	proc, isProcNode := node.(*goproc.Process)
+	if !isProcNode {
+		return blueprint.Errorf("Unexpected node %v = %v", name, node)
+	} else if proc.InstanceName != w.WorkloadName {
+		return blueprint.Errorf("Unexpected process %v != %v", proc.InstanceName, w.WorkloadName)
+	} else if w.ProcNode != nil {
+		return blueprint.Errorf("Unexpected duplicate workload proc %v", node)
+	} else {
+		w.ProcNode = proc
+		return nil
+	}
 }
