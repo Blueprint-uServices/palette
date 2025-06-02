@@ -1,6 +1,7 @@
 package opentelemetry
 
 import (
+	"encoding/csv"
 	"io/fs"
 	"log"
 	"os"
@@ -203,15 +204,68 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	api_stats.Execs = append(api_stats.Execs, float64(exec))
 }
 
+type CSVCol struct {
+	Name string
+	Value uint64
+}
+
+type CSVRow struct {
+	TraceId string
+	Cols map[string]CSVCol
+}
+
+type CausalData struct {
+	Rows map[string]CSVRow
+	ColNames map[string]bool
+	Mux sync.RWMutex
+
+}
+
 type TopologyGenerator struct {
 	Stats *SystemStats
+	CausalData *CausalData
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
+	causal_data := CausalData{Rows: make(map[string]CSVRow), ColNames: make(map[string]bool)}
 	tg := &TopologyGenerator{
 		Stats: &SystemStats{Services: make(map[string]*ServiceStats)},
+		CausalData: &causal_data,
 	}
 	return tg
+}
+
+func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
+	file, err := os.Create(fname)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	writer := csv.NewWriter(file)
+
+	header := []string{"trace_id"}
+	for col_name, _ := range tg.CausalData.ColNames {
+		header = append(header, col_name)
+	}
+	writer.Write(header)
+	
+	for _, row := range tg.CausalData.Rows {
+		row_records := []string{row.TraceId}
+		for col_name, _ := range tg.CausalData.ColNames {
+			col, ok := row.Cols[col_name]
+			if ok {
+				row_records = append(row_records, strconv.FormatUint(col.Value, 10))
+			} else {
+				row_records = append(row_records, "NaN")
+			}
+		}
+		writer.Write(row_records)
+	}
+
+	writer.Flush()
+
+	return nil
 }
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
@@ -220,20 +274,41 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		for pname, proc := range t.Processes {
 			procMap[pname] = sanitizeServiceName(proc.ServiceName)
 		}
-		spanMap := make(map[string]Span)
+
+		span_map := make(map[string]Span)
 		for _, span := range t.Spans {
-			spanMap[span.SpanID] = span
+			span_map[span.SpanID] = span
 		}
+
 		span_graph := buildGraph(t.Spans)
 		for spanid, children := range span_graph {
-			span := spanMap[spanid]
+			span := span_map[spanid]
 			children_spans := []Span{}
 			for _, c := range children {
-				children_spans = append(children_spans, spanMap[c])
+				children_spans = append(children_spans, span_map[c])
 			}
 			tg.Stats.AddSpan(span, children_spans, procMap)
 		}
+
+		for _, span := range t.Spans {
+			src_op := span.OperationName
+			for _, ref := range span.References {
+				dst_op := span_map[ref.SpanID].OperationName
+				tg.CausalData.Mux.Lock()
+				_, ok := tg.CausalData.Rows[t.TraceID]
+				if !ok {
+					row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
+					tg.CausalData.Rows[t.TraceID] = row
+				}
+				col_name := src_op + "-" + dst_op
+				col := CSVCol{Name: col_name, Value: span_map[ref.SpanID].Duration}
+				tg.CausalData.Rows[t.TraceID].Cols[col_name] = col
+				tg.CausalData.ColNames[col_name] = true
+				tg.CausalData.Mux.Unlock()
+			}
+		}
 	}
+
 	return nil
 }
 
