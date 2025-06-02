@@ -56,10 +56,11 @@ func (g *WorkloadGenerator) GenerateModFile(module_name string) error {
 	return nil
 }
 
-func (g *WorkloadGenerator) GenerateProcess(feSpec *FrontendServiceSpec) error {
+func (g *WorkloadGenerator) GenerateProcess(name string, feSpec *FrontendServiceSpec) error {
 	args := wrkArgs{}
+	args.Name = strings.Title(name)
 	args.Spec = feSpec
-	args.FrontendServiceName = feSpec.CSpec.Name
+	args.FrontendServiceName = workflowgen.ServiceIfaceName(feSpec.CSpec.Name)
 	args.Package = g.PackageName
 	filename := g.Outdir + "/workloadgen.go"
 	args.Imports = gogen.NewImports(g.PackageName)
@@ -109,7 +110,7 @@ type workloadImpl struct {
 	frontend workflow.{{.FrontendServiceName}}
 }
 
-func NewWorkloadProcessImpl(ctx context.Context, frontend workflow.{{.FrontendServiceName}}) (WorkloadProcess, error){
+func New{{.Name}}(ctx context.Context, frontend workflow.{{.FrontendServiceName}}) (WorkloadProcess, error){
 	w := &workloadImpl{frontend: frontend}
 	return w, nil	
 }
