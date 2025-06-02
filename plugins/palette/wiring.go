@@ -64,6 +64,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		dependencies := make(map[string]bool)
 		api_configs := make(map[string]workflowgen.APIInfo)
 		has_concurrent_states := false
+		has_transitions := false
 		for _, api := range service.APIs {
 			slog.Info(fmt.Sprintf("Finding config for %s with exec %.2f", api.Name, api.Exec))
 			configs := B.FindMatchingConfigs(api.Exec)
@@ -90,6 +91,9 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 			apiInfo.States = api.PFA
 			apiInfo.OutcallMap = outcall_map
 			for _, s := range apiInfo.States {
+				if len(s.Transitions) > 0 {
+					has_transitions = true
+				}
 				if s.IsConcurrent {
 					has_concurrent_states = true
 					break
@@ -103,6 +107,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		spec.Name = service_name
 		spec.HasOutcalls = has_outcalls
 		spec.HasConcurrentStates = has_concurrent_states
+		spec.HasTransitions = has_transitions
 	}
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))

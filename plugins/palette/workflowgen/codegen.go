@@ -38,8 +38,13 @@ type ServiceSpec struct {
 	Name                string
 	HasOutcalls         bool
 	HasConcurrentStates bool
+	HasTransitions      bool
 	Dependencies        map[string]bool
 	APIConfigs          map[string]APIInfo
+}
+
+func (s *ServiceSpec) NeedsRand() bool {
+	return s.HasOutcalls || s.HasTransitions
 }
 
 func (g *Generator) Generate(s *ServiceSpec) error {
