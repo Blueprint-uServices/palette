@@ -290,23 +290,42 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			tg.Stats.AddSpan(span, children_spans, procMap)
 		}
 
+		// Parse rows for causal data
 		for _, span := range t.Spans {
-			src_op := span.OperationName
-			for _, ref := range span.References {
-				dst_op := span_map[ref.SpanID].OperationName
+			op := span.OperationName
+
+			if len(span.References) == 0 {
 				tg.CausalData.Mux.Lock()
 				_, ok := tg.CausalData.Rows[t.TraceID]
 				if !ok {
 					row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
 					tg.CausalData.Rows[t.TraceID] = row
 				}
-				col_name := src_op + "-" + dst_op
+
+				col_name := op
+				col := CSVCol{Name: col_name, Value: span_map[span.SpanID].Duration}
+				tg.CausalData.Rows[t.TraceID].Cols[col_name] = col
+				tg.CausalData.ColNames[col_name] = true
+				tg.CausalData.Mux.Unlock()
+			}
+
+			for _, ref := range span.References {
+				parent_op := span_map[ref.SpanID].OperationName
+				tg.CausalData.Mux.Lock()
+				_, ok := tg.CausalData.Rows[t.TraceID]
+				if !ok {
+					row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
+					tg.CausalData.Rows[t.TraceID] = row
+				}
+				col_name := op + "-" + parent_op
 				col := CSVCol{Name: col_name, Value: span_map[ref.SpanID].Duration}
 				tg.CausalData.Rows[t.TraceID].Cols[col_name] = col
 				tg.CausalData.ColNames[col_name] = true
 				tg.CausalData.Mux.Unlock()
 			}
 		}
+
+		// Add spans that had no references
 	}
 
 	return nil
