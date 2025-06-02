@@ -1,6 +1,7 @@
 package palette
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -22,6 +23,16 @@ func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "_proc", "")
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	return s
+}
+
+var executionMode string = "concurrent"
+
+func SetExecutionMode(mode string) error {
+	if mode != "concurrent" && mode != "sequential" && mode != "pfa" {
+		return errors.New("Unknown execution mode " + mode)
+	}
+	executionMode = mode
+	return nil
 }
 
 func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
@@ -52,10 +63,12 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		has_outcalls := false
 		dependencies := make(map[string]bool)
 		api_configs := make(map[string]workflowgen.APIInfo)
+		has_concurrent_states := false
 		for _, api := range service.APIs {
 			slog.Info(fmt.Sprintf("Finding config for %s with exec %.2f", api.Name, api.Exec))
 			configs := B.FindMatchingConfigs(api.Exec)
 			outcalls := []workflowgen.Outcall{}
+			outcall_map := make(map[string]workflowgen.Outcall)
 			for _, outcall := range api.Outcalls {
 				has_outcalls = true
 				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
@@ -66,6 +79,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
 				outcalls = append(outcalls, o)
+				outcall_map[outcall.ID] = o
 			}
 			apiInfo := workflowgen.APIInfo{}
 			apiInfo.Configs = configs
@@ -73,6 +87,14 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 			apiInfo.Outcalls = outcalls
 			apiInfo.MsgSize = int64(msgsize)
 			apiInfo.ResultSize = int64(resultsize)
+			apiInfo.States = api.PFA
+			apiInfo.OutcallMap = outcall_map
+			for _, s := range apiInfo.States {
+				if s.IsConcurrent {
+					has_concurrent_states = true
+					break
+				}
+			}
 			api_configs[api.Name] = apiInfo
 		}
 		all_services[service_name] = spec
@@ -80,10 +102,18 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		spec.APIConfigs = api_configs
 		spec.Name = service_name
 		spec.HasOutcalls = has_outcalls
+		spec.HasConcurrentStates = has_concurrent_states
 	}
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
-		err := G.Generate(spec)
+		var err error
+		if executionMode == "concurrent" {
+			err = G.Generate(spec)
+		} else if executionMode == "sequential" {
+			err = G.GenerateSequential(spec)
+		} else if executionMode == "pfa" {
+			err = G.GeneratePFA(spec)
+		}
 		if err != nil {
 			return service_names, err
 		}

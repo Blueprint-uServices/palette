@@ -5,6 +5,7 @@ import (
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
 	"github.com/blueprint-uservices/palette/plugins/palette/benchmark"
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
 type Generator struct {
@@ -29,13 +30,16 @@ type APIInfo struct {
 	ResultSize int64
 	Configs    []*benchmark.Config
 	Outcalls   []Outcall
+	States     []topology.State
+	OutcallMap map[string]Outcall
 }
 
 type ServiceSpec struct {
-	Name         string
-	HasOutcalls  bool
-	Dependencies map[string]bool
-	APIConfigs   map[string]APIInfo
+	Name                string
+	HasOutcalls         bool
+	HasConcurrentStates bool
+	Dependencies        map[string]bool
+	APIConfigs          map[string]APIInfo
 }
 
 func (g *Generator) Generate(s *ServiceSpec) error {
@@ -58,6 +62,18 @@ func (g *Generator) GenerateSequential(s *ServiceSpec) error {
 	args.ConstructorString = s.ConsString()
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", sequentialOucallServiceTemplate, args, filename)
+}
+
+func (g *Generator) GeneratePFA(s *ServiceSpec) error {
+	sargs := serviceArgs{}
+	sargs.Spec = *s
+	sargs.Name = strings.Title(s.Name)
+	sargs.IfaceName = ServiceIfaceName(s.Name)
+	sargs.Package = g.PackageName
+	sargs.ConstructorString = s.ConsString()
+	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	args := fsmArgs{sargs}
+	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenPFA", pfaOutcallServiceTemplate, &args, filename)
 }
 
 func (g *Generator) GenerateModFile(module_name string) error {
