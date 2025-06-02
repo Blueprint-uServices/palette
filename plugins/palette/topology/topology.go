@@ -14,12 +14,13 @@ type Outcall struct {
 }
 
 type API struct {
-	Name     string    `json:"name"`
-	ID       string    `json:"id"`
-	Calls    int       `json:"calls"`
-	Exec     float64   `json:"exec"`
-	Outcalls []Outcall `json:"children"`
-	PFA      []State   `json:"pfa"`
+	Name     string       `json:"name"`
+	ID       string       `json:"id"`
+	Calls    int          `json:"calls"`
+	Exec     float64      `json:"exec"`
+	Outcalls []Outcall    `json:"children"`
+	PFA      []State      `json:"pfa"`
+	GCM      []CausalNode `json:"gcm"`
 }
 
 type Service struct {

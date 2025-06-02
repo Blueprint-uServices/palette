@@ -374,6 +374,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 
 				api.Outcalls = append(api.Outcalls, oc)
 			}
+			// Add API FSM
 			api_stats.FSM.EnforceHappenedBeforeRelationship()
 			for state, state_data := range api_stats.FSM.States {
 				stats := api_stats.FSM.SStats[state]
@@ -397,6 +398,8 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 
 				api.PFA = append(api.PFA, s)
 			}
+			// Add API Causal graph for latency
+			generateSimpleCausalGraph(&api, service.Name)
 
 			service.APIs = append(service.APIs, api)
 
