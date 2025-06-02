@@ -44,7 +44,7 @@ func (n *dynamicWorkflowNode) Init(pkgName, name, serviceType, pkgPath string) e
 
 	n.InstanceName = name
 	n.ServiceType = serviceType
-	n.IfaceName = workflowgen.ServiceIfaceName(name)
+	n.IfaceName = serviceType
 	n.PkgName = pkgName
 	n.PkgPath = pkgPath
 
@@ -67,12 +67,12 @@ func (node *dynamicWorkflowNode) GetInterface(ctx ir.BuildContext) (service.Serv
 		fn.Name = name
 
 		// Add the incoming arguments
-		fn.Arguments = append(fn.Arguments, gocode.Variable{Name: "ctx", Type: &gocode.UserType{Package: "context", Name: "Context"}})
+		// ctx will get automatically added by the template
 		fn.Arguments = append(fn.Arguments, gocode.Variable{Name: "args", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
 
 		// Add the return arguments
+		// error will get automatically added by the template
 		fn.Returns = append(fn.Returns, gocode.Variable{Name: "", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
-		fn.Returns = append(fn.Returns, gocode.Variable{Name: "", Type: &gocode.BasicType{Name: "error"}})
 
 		iface.Methods[name] = fn
 	}
@@ -111,7 +111,7 @@ func (node *dynamicWorkflowHandler) AddInstantiation(builder golang.NamespaceBui
 	constructor := &gocode.Constructor{
 		Package: node.PkgName,
 		Func: gocode.Func{
-			Name: "New" + node.ServiceType,
+			Name: "New" + strings.Title(node.InstanceName),
 			Arguments: []gocode.Variable{
 				{Name: "ctx", Type: &gocode.UserType{Package: "context", Name: "Context"}},
 			},

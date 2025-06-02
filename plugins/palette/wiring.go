@@ -93,6 +93,8 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		return service_names, err
 	}
 
+	workload_service = getSanitizedServiceName(workload_service)
+
 	slog.Info(fmt.Sprintf("Generating workload specification for %s", workload_service))
 	wlservices, err := CreateWorkload(spec, all_services[workload_service], "workloadgen", "workloadgen")
 	if err != nil {
@@ -128,7 +130,9 @@ func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpe
 	feSpec := &workloadgen.FrontendServiceSpec{}
 	feSpec.CSpec = service_spec
 
-	err = wrk_g.GenerateProcess(feSpec)
+	wlgen_name := "wlgen"
+
+	err = wrk_g.GenerateProcess(wlgen_name, feSpec)
 	if err != nil {
 		return services, err
 	}
@@ -138,7 +142,7 @@ func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpe
 		return services, err
 	}
 
-	wlgen := addWorkloadToSpec(spec, "wlgen", service_spec.Name)
+	wlgen := addWorkloadToSpec(spec, wlgen_name, service_spec.Name)
 	services = append(services, wlgen)
 
 	return services, nil
@@ -187,7 +191,6 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 
 func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) string {
 
-	serviceName := name + ".service"
 	procName := name + ".proc"
 	wlgenName := name
 
@@ -206,10 +209,10 @@ func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) s
 	component.APIConfigs = methods
 
 	// Define the service
-	addServiceToSpec(spec, component, "workloadgen", serviceName, "WorkloadProcess", "workloadgen", dependency)
+	addServiceToSpec(spec, component, "workloadgen", wlgenName, "WorkloadProcess", "workloadgen", dependency)
 
 	// Wrap the service in a process
-	goproc.CreateProcess(spec, procName, serviceName)
+	goproc.CreateProcess(spec, procName, wlgenName)
 
 	// Define the workload gen node
 	spec.Define(wlgenName, &dynamicWorkloadGenerator{}, func(namespace wiring.Namespace) (ir.IRNode, error) {
