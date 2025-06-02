@@ -154,6 +154,7 @@ var pfaStateTemplate = `
 func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	{{- .GenerateExecution -}}
 	{{- .GenerateTransitions -}}
+	
 	res := make([]byte, {{.ResultSize}})
 	return res, nil
 }

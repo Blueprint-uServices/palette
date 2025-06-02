@@ -205,31 +205,30 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 }
 
 type CSVCol struct {
-	Name string
+	Name  string
 	Value uint64
 }
 
 type CSVRow struct {
 	TraceId string
-	Cols map[string]CSVCol
+	Cols    map[string]CSVCol
 }
 
 type CausalData struct {
-	Rows map[string]CSVRow
+	Rows     map[string]CSVRow
 	ColNames map[string]bool
-	Mux sync.RWMutex
-
+	Mux      sync.RWMutex
 }
 
 type TopologyGenerator struct {
-	Stats *SystemStats
+	Stats      *SystemStats
 	CausalData *CausalData
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
 	causal_data := CausalData{Rows: make(map[string]CSVRow), ColNames: make(map[string]bool)}
 	tg := &TopologyGenerator{
-		Stats: &SystemStats{Services: make(map[string]*ServiceStats)},
+		Stats:      &SystemStats{Services: make(map[string]*ServiceStats)},
 		CausalData: &causal_data,
 	}
 	return tg
@@ -249,7 +248,7 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 		header = append(header, col_name)
 	}
 	writer.Write(header)
-	
+
 	for _, row := range tg.CausalData.Rows {
 		row_records := []string{row.TraceId}
 		for col_name, _ := range tg.CausalData.ColNames {
@@ -404,7 +403,10 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				for child, _ := range state_data.ChildrenOutcalls {
 					fsm_oc := topology.FSMOutcall{}
 					fsm_oc.Name = child
-					individual_count := stats.IndividualCounts[child]
+					individual_count := stats.Count
+					if s.IsConcurrent {
+						individual_count = stats.IndividualCounts[child]
+					}
 					fsm_oc.Probability = float64(individual_count) / float64(stats.Count)
 					s.Outcalls = append(s.Outcalls, fsm_oc)
 				}
