@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"encoding/csv"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -244,14 +245,20 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 	writer := csv.NewWriter(file)
 
 	header := []string{"trace_id"}
-	for col_name, _ := range tg.CausalData.ColNames {
+	for col_name := range tg.CausalData.ColNames {
 		header = append(header, col_name)
 	}
 	writer.Write(header)
 
+	// Transform this into a slice because maps in go are randomly ordered
+	col_names_list := []string{}
+	for col_name := range tg.CausalData.ColNames {
+		col_names_list = append(col_names_list, col_name)
+	}
+
 	for _, row := range tg.CausalData.Rows {
 		row_records := []string{row.TraceId}
-		for col_name, _ := range tg.CausalData.ColNames {
+		for _, col_name := range col_names_list {
 			col, ok := row.Cols[col_name]
 			if ok {
 				row_records = append(row_records, strconv.FormatUint(col.Value, 10))
@@ -293,38 +300,18 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		for _, span := range t.Spans {
 			op := span.OperationName
 
-			if len(span.References) == 0 {
-				tg.CausalData.Mux.Lock()
-				_, ok := tg.CausalData.Rows[t.TraceID]
-				if !ok {
-					row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
-					tg.CausalData.Rows[t.TraceID] = row
-				}
-
-				col_name := op
-				col := CSVCol{Name: col_name, Value: span_map[span.SpanID].Duration}
-				tg.CausalData.Rows[t.TraceID].Cols[col_name] = col
-				tg.CausalData.ColNames[col_name] = true
-				tg.CausalData.Mux.Unlock()
+			tg.CausalData.Mux.Lock()
+			_, ok := tg.CausalData.Rows[t.TraceID]
+			if !ok {
+				row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
+				tg.CausalData.Rows[t.TraceID] = row
 			}
 
-			for _, ref := range span.References {
-				parent_op := span_map[ref.SpanID].OperationName
-				tg.CausalData.Mux.Lock()
-				_, ok := tg.CausalData.Rows[t.TraceID]
-				if !ok {
-					row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
-					tg.CausalData.Rows[t.TraceID] = row
-				}
-				col_name := op + "-" + parent_op
-				col := CSVCol{Name: col_name, Value: span_map[ref.SpanID].Duration}
-				tg.CausalData.Rows[t.TraceID].Cols[col_name] = col
-				tg.CausalData.ColNames[col_name] = true
-				tg.CausalData.Mux.Unlock()
-			}
+			col := CSVCol{Name: op, Value: span_map[span.SpanID].Duration}
+			tg.CausalData.Rows[t.TraceID].Cols[op] = col
+			tg.CausalData.ColNames[op] = true
+			tg.CausalData.Mux.Unlock()
 		}
-
-		// Add spans that had no references
 	}
 
 	return nil
