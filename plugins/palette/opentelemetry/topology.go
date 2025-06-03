@@ -244,17 +244,15 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 
 	writer := csv.NewWriter(file)
 
-	header := []string{"trace_id"}
-	for col_name := range tg.CausalData.ColNames {
-		header = append(header, col_name)
-	}
-	writer.Write(header)
-
 	// Transform this into a slice because maps in go are randomly ordered
 	col_names_list := []string{}
 	for col_name := range tg.CausalData.ColNames {
 		col_names_list = append(col_names_list, col_name)
 	}
+
+	header := []string{"trace_id"}
+	header = append(header, col_names_list...)
+	writer.Write(header)
 
 	for _, row := range tg.CausalData.Rows {
 		row_records := []string{row.TraceId}
