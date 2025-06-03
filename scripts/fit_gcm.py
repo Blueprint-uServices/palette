@@ -29,7 +29,7 @@ def build_causal_graphs(fname):
               link_name = link_name[0] if len(link_name) == 1 else link_name[1]
               node_name = node["name"].split("_a_")
               node_name = node_name[0] if len(node_name) == 1 else node_name[1]
-              pair = (link_name, node_name)
+              pair = (node_name, link_name)
               pairs.append(pair)
 
         gcms[api["id"]] = pairs
@@ -43,6 +43,8 @@ def main():
 
   df = df.drop(["trace_id"], axis=1)
   
+  df.columns = [col.split('-')[0] for col in df.columns]
+
   original_cols = df.columns
   for col in original_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
@@ -55,7 +57,6 @@ def main():
 
   gcms = build_causal_graphs(args.topology)
   foo_gcm = gcms["ServiceAServer_Foo"]
-  print(foo_gcm)
   causal_model = gcm.StructuralCausalModel(nx.DiGraph(foo_gcm))
   gcm.auto.assign_causal_mechanisms(causal_model, df)
   gcm.fit(causal_model, df)
