@@ -13,6 +13,7 @@ import (
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
 	"github.com/blueprint-uservices/palette/plugins/palette/benchmark"
+	"github.com/blueprint-uservices/palette/plugins/palette/gcm"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
 	"github.com/blueprint-uservices/palette/plugins/palette/workloadgen"
@@ -35,26 +36,22 @@ func SetExecutionMode(mode string) error {
 	return nil
 }
 
-func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
-	msgsize := 64
-	resultsize := 64
-	var service_names []string
+func cleanup(output_dir string) error {
 	// Cleanup artifacts from any previously existing runs
 	err := os.RemoveAll(output_dir)
 	if err != nil {
-		return service_names, err
+		return err
 	}
 	err = os.MkdirAll(output_dir, 0755)
 	if err != nil {
-		return service_names, err
+		return err
 	}
-	slog.Info("Generating benchmark file if required")
-	B, err := benchmark.NewBenchmark("bmark.csv")
-	if err != nil {
-		return service_names, err
-	}
-	slog.Info("Benchmark file generation complete")
-	G := workflowgen.NewGenerator(output_dir, pkgName)
+	return nil
+}
+
+func getServiceSpecs(topo *topology.Topology, B *benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
+	msgsize := 64
+	resultsize := 64
 	all_services := make(map[string]*workflowgen.ServiceSpec)
 	for _, service := range topo.Services {
 		service_name := getSanitizedServiceName(service.Name)
@@ -109,6 +106,81 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		spec.HasConcurrentStates = has_concurrent_states
 		spec.HasTransitions = has_transitions
 	}
+
+	return all_services
+}
+
+func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
+	var service_names []string
+
+	err := cleanup(output_dir)
+	if err != nil {
+		return service_names, err
+	}
+	slog.Info("Generating benchmark file if required")
+	B, err := benchmark.NewBenchmark("bmark.csv")
+	if err != nil {
+		return service_names, err
+	}
+	slog.Info("Benchmark file generation complete")
+	all_services := getServiceSpecs(topo, B)
+	info_map := make(map[string]*topology.GCMServiceInfo)
+	for _, s := range gcmInfo.Services {
+		info_map[s.Name] = &s
+	}
+	G := workflowgen.NewGCMGenerator(output_dir, pkgName)
+
+	for name, spec := range all_services {
+		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
+		info := info_map[name]
+		err := G.Generate(spec, info, executionMode)
+		if err != nil {
+			return service_names, err
+		}
+	}
+
+	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	workload_service = getSanitizedServiceName(workload_service)
+
+	slog.Info(fmt.Sprintf("Generating workload specification for %s", workload_service))
+	wlservices, err := CreateWorkload(spec, all_services[workload_service], "workloadgen", "workloadgen")
+	if err != nil {
+		return service_names, err
+	}
+	service_names = append(service_names, wlservices...)
+	for name, service_spec := range all_services {
+		slog.Info(fmt.Sprintf("Instantiating workflow service %s", name))
+		serviceType := workflowgen.ServiceIfaceName(name)
+		var args []string
+		for d := range service_spec.Dependencies {
+			args = append(args, d)
+		}
+		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, output_dir, args...)
+		service_names = append(service_names, updated_name)
+		gcm.Instrument(spec, name)
+
+	}
+	return service_names, nil
+}
+
+func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
+	var service_names []string
+	err := cleanup(output_dir)
+	if err != nil {
+		return service_names, err
+	}
+	slog.Info("Generating benchmark file if required")
+	B, err := benchmark.NewBenchmark("bmark.csv")
+	if err != nil {
+		return service_names, err
+	}
+	slog.Info("Benchmark file generation complete")
+	G := workflowgen.NewGenerator(output_dir, pkgName)
+	all_services := getServiceSpecs(topo, B)
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		var err error
@@ -123,6 +195,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 			return service_names, err
 		}
 	}
+
 	err = G.GenerateModFile(module_name)
 	if err != nil {
 		return service_names, err
