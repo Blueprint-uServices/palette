@@ -68,7 +68,7 @@ func (b *Benchmark) load_bench() error {
 }
 
 func (b *Benchmark) generate_bench() {
-	values := []int{64, 128, 256, 512, 1024}
+	values := []int{16, 32, 64, 128, 256, 512, 1024}
 
 	for _, m := range values {
 		for _, n := range values {
