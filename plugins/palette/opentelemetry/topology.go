@@ -2,7 +2,6 @@ package opentelemetry
 
 import (
 	"encoding/csv"
-	"fmt"
 	"io/fs"
 	"log"
 	"os"
