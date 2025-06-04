@@ -16,7 +16,6 @@ def parse_args():
 def clean_data(fname):
   df = pd.read_csv(fname)
 
-  print(df["ServiceAServer_Foo"])
   # Drop trace id column
   df = df.drop(["trace_id"], axis=1)
   
@@ -65,24 +64,54 @@ def parse_causal_graphs(fname):
 def fit_model(graph, data):
   causal_model = gcm.StructuralCausalModel(nx.DiGraph(graph))
   gcm.auto.assign_causal_mechanisms(causal_model, data)
+  
+  for node in causal_model.graph.nodes:
+    predecessors = list(causal_model.graph.predecessors(node))
+    if len(predecessors) == 0:
+      causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
+    elif 'latency' in node:
+      # Use a linear regressor for other nodes 
+      causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
+
+  # Fit causal model
   gcm.fit(causal_model, data)
   return causal_model
 
-def fit_noise(api, causal_model, data):
-  # Extract residuals by getting samples conditioned on parents
+def get_params(api, causal_model, data):
+  params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
   parents = list(causal_model.graph.predecessors(target_outcome))
-  inputs = data[parents]
+  inputs = data[parents].to_numpy()
   actual = data[target_outcome].to_numpy()
   actual = actual.reshape((actual.shape[0], 1))
 
-  predicted = mechanism.draw_samples(inputs)
-  residuals = actual - predicted
+  if len(parents) == 1:
+    # If it's a leaf service just get the normal distribution
+    params["model"] = "normal"
+    mu_model, sigma_model = stats.norm.fit(actual)
+    params["mean"] = mu_model
+    params["stderr"] = sigma_model
+  else:
+    # If linear regression extract coefficients and intercept for each predecessor
+    params["model"] = "linear_reg"
+    coefs = mechanism.prediction_model.sklearn_model.coef_
+    intercept = mechanism.prediction_model.sklearn_model.intercept_ 
+    
+    for i, parent in enumerate(parents):
+      predecessor = {"name": parent, "coeff": coefs[i]}
+      params["predecessors"].append(predecessor)
+    params["intercept"] = intercept
 
-  # Fit to normal distribution
-  mu, sigma = stats.norm.fit(residuals)
-  return mu, sigma
+    # Extract residuals by getting samples conditioned on parents
+    predicted = mechanism.draw_samples(inputs)
+    residuals = actual - predicted
+    # Fit error to normal distribution
+    mu_err, sigma_err = stats.norm.fit(residuals)
+    params["err_mean"] = mu_err
+    params["err_stddev"] = sigma_err
+
+  return params
 
 def main():
   args = parse_args()
@@ -102,22 +131,21 @@ def main():
     causal_model = fit_model(graph, filtered_data)
 
     # For now just look at noise for latency outcomes
-    mu, sigma = fit_noise(api_name, causal_model, filtered_data)
-    api_info = {"name": api_name, "mean": mu, "stddev": sigma}
+    params = get_params(api_name, causal_model, filtered_data)
 
     if service_name not in services_info:
       apis = {}
-      apis[api_name] = api_info
+      apis[api_name] = params
       services_info[service_name] = apis
     else:
-      services_info[service_name][api_name] = api_info
+      services_info[service_name][api_name] = params
 
   # Parse services info into data format to be consumed by Go
   gcm_params = {"services": []}
   for service_name, apis in services_info.items():
     service = {"name": service_name, "apis": []}
-    for api_name, api_info in apis.items():
-      service["apis"].append(api_info)
+    for api_name, params in apis.items():
+      service["apis"].append(params)
 
     gcm_params["services"].append(service)
 
