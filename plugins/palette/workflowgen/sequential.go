@@ -32,13 +32,13 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 }
 
 {{$receiver := .Name -}}
-{{$range $_, $f := .Spec.APIConfigs -}}
+{{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	{{range $_, $c := $f.Configs -}}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
 	{{end -}}
 	{{range $i, $o := $f.Outcalls -}}
-	rad_num_{{$i}} := rand.Intn(100)
+	rand_num_{{$i}} := rand.Intn(100)
 	if rand_num_{{$i}} <= {{$o.Probability}} {
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
 		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
