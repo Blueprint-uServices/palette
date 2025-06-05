@@ -211,7 +211,7 @@ var normal_model_template = `
 var lreg_model_template = `
 	noise_mean_{{.Name}} := {{.Mean}}
 	noise_std_{{.Name}} := {{.Std}}
-	eqn := func(baggage *gcm.CausalBaggage) float64 {
+	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString}}
 		val += {{.Intercept}}
