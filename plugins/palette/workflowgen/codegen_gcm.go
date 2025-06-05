@@ -181,14 +181,14 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration))
+		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
 		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
 	}
 	{{end}}
 	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur))
+	baggage.Set("exec", float64(api_dur / 1e3))
 	ctx = gcm.SetBaggage(ctx, baggage)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	gcm.DoWork(sample_work)
