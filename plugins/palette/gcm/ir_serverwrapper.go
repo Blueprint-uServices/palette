@@ -128,7 +128,7 @@ func generateServerHandler(builder golang.ModuleBuilder, wrapped *gocode.Service
 		Imports:   gogen.NewImports(pkg.Name),
 	}
 
-	server.Imports.AddPackages("context", "github.com/blueprint-uservices/palette/runtime/gcm", "errors")
+	server.Imports.AddPackages("context", "github.com/blueprint-uservices/palette/runtime/gcm")
 
 	slog.Info(fmt.Sprintf("Generating %v/%v", server.Package.PackageName, impl.Name))
 	outputFile := filepath.Join(server.Package.Path, impl.Name+".go")
@@ -191,7 +191,7 @@ func New_{{.Name}} (ctx context.Context, service {{.Imports.NameOf .Service.User
 {{$receiver := .Name -}}
 {{range $_, $f := .Service.Methods}}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}, causalbaggage map[string]float64) ({{RetVarsAndTypes $f "err error"}}) {
-	gcm_causal_bag := &CausalBaggage{}
+	gcm_causal_bag := &gcm.CausalBaggage{}
 	gcm_causal_bag.Context = causalbaggage
 	ctx = gcm.SetBaggage(ctx, gcm_causal_bag)
 	return handler.Service.{{$f.Name}}({{ArgVars $f "ctx"}})

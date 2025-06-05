@@ -26,6 +26,12 @@ func getSanitizedServiceName(s string) string {
 	return s
 }
 
+func getAPINameFromCausalNode(s string) string {
+	s = strings.ReplaceAll(s, "Server", "")
+	s = strings.Split(s, "_")[1]
+	return s
+}
+
 var executionMode string = "concurrent"
 
 func SetExecutionMode(mode string) error {
@@ -126,7 +132,8 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	all_services := getServiceSpecs(topo, B)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
-		info_map[s.Name] = &s
+		service_name := getSanitizedServiceName(s.Name)
+		info_map[service_name] = &s
 	}
 	G := workflowgen.NewGCMGenerator(output_dir, pkgName)
 

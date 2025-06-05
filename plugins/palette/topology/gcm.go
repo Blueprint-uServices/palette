@@ -18,9 +18,20 @@ type CausalNode struct {
 	Links   []LinkInfo `json:"causallinks"`
 }
 
+type GCMPredecessorInfo struct {
+	Name        string  `json:"name"`
+	Coefficient float64 `json:"coeff"`
+}
+
 type GCMAPIInfo struct {
-	Mean   float64 `json:"mean"`
-	Stddev float64 `json:"std"`
+	Name         string               `json:"name"`
+	Model        string               `json:"model"`
+	Mean         float64              `json:"mean"`
+	Stddev       float64              `json:"stderr"`
+	Intercept    float64              `json:"intercept"`
+	ErrMean      float64              `json:"err_mean"`
+	ErrStddev    float64              `json:"err_stddev"`
+	Predecessors []GCMPredecessorInfo `json:"predecessors"`
 }
 
 type GCMServiceInfo struct {

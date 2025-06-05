@@ -3,7 +3,6 @@ package gcm
 import (
 	"context"
 	"errors"
-	"fmt"
 )
 
 const CAUSAL_CONTEXT_KEY = "causal_baggage"
@@ -20,11 +19,11 @@ func (c *CausalBaggage) Set(key string, value float64) {
 	c.Context[key] = value
 }
 
-func (c *CausalBaggage) Get(key string) (float64, error) {
+func (c *CausalBaggage) Get(key string) float64 {
 	if v, ok := c.Context[key]; ok {
-		return v, nil
+		return v
 	}
-	return -1, errors.New(fmt.Sprintf("Key not found in causal baggage: %s", key))
+	return 0
 }
 
 func GetBaggage(ctx context.Context) (*CausalBaggage, error) {
@@ -40,6 +39,6 @@ func GetBaggage(ctx context.Context) (*CausalBaggage, error) {
 	return baggage, nil
 }
 
-func SetBagggage(ctx context.Context, baggage *CausalBaggage) context.Context {
+func SetBaggage(ctx context.Context, baggage *CausalBaggage) context.Context {
 	return context.WithValue(ctx, CAUSAL_CONTEXT_KEY, baggage)
 }

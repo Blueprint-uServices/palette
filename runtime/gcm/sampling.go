@@ -2,6 +2,7 @@ package gcm
 
 import (
 	"context"
+	"log"
 
 	"gonum.org/v1/gonum/stat/distuv"
 )
@@ -31,7 +32,26 @@ func NewNoiseSampler(ctx context.Context, Mean float64, Stddev float64) (*NoiseS
 }
 
 func (n *NoiseSampler) Rand(ctx context.Context) float64 {
-	// TODO: Get the causal baggage and use it here somehow?
-
 	return n.Dist.Rand()
+}
+
+type CausalSampler struct {
+	CausalEqn func(baggage *CausalBaggage) float64
+	Noise     *NoiseSampler
+}
+
+func NewCausalSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, Noise_Mean float64, Noise_Stddev float64) (*CausalSampler, error) {
+	ns, err := NewNoiseSampler(ctx, Noise_Mean, Noise_Stddev)
+	if err != nil {
+		return nil, err
+	}
+	return &CausalSampler{CausalEqn: Eqn, Noise: ns}, nil
+}
+
+func (c *CausalSampler) Rand(ctx context.Context) float64 {
+	baggage, err := GetBaggage(ctx)
+	if err != nil {
+		log.Fatal("Fatal error: failed to get baggage!")
+	}
+	return c.CausalEqn(baggage) + c.Noise.Rand(ctx)
 }
