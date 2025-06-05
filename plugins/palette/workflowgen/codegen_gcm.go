@@ -218,7 +218,7 @@ var lreg_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
