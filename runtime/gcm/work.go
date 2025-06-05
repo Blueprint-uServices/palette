@@ -19,7 +19,7 @@ func DoWork(latency float64) {
 		case <-timer.C:
 			return
 		default:
-			mmul.MatrixMultiply(32, 32, 32)
+			mmul.MatrixMultiply(4, 4, 4)
 		}
 	}
 
