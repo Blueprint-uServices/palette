@@ -6,6 +6,9 @@ use (
 	./examples/twoservice/wiring
 	./examples/twoservice/workflow
 	./examples/twoservice/workloadgen
+	./examples/twoservice_simple/workflow
+	./examples/twoservice_simple/wiring
+	./examples/twoservice_simple/workloadgen
 	./examples/hotelreservation/wiring
   	./examples/uber/wiring
 	./examples/threeservice/wiring
