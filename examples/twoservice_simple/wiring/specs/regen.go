@@ -48,7 +48,7 @@ func makeRegenSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Topology has ", len(topo.Services), "services")
 
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicea")
+	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicec")
 	if err != nil {
 		return services, err
 	}

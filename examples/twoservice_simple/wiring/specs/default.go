@@ -33,10 +33,12 @@ func makeTracingSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	serviceB := wf.Service[workflow.ServiceB](spec, "serviceb")
 	serviceA := wf.Service[workflow.ServiceA](spec, "servicea", serviceB)
+	serviceC := wf.Service[workflow.ServiceC](spec, "servicec", serviceB)
 	apply_defaults(spec, serviceA)
 	apply_defaults(spec, serviceB)
+	apply_defaults(spec, serviceC)
 
-	wlgen := workload.Generator[workloadgen.ComplexWorkload](spec, "wlgen", serviceA)
+	wlgen := workload.Generator[workloadgen.ComplexWorkload](spec, "wlgen", serviceA, serviceC)
 	services = append(services, wlgen)
 
 	return services, nil
