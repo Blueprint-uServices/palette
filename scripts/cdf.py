@@ -4,6 +4,17 @@ import numpy as np
 import scipy
 import matplotlib.pyplot as plt
 
+import matplotlib
+matplotlib.rcParams['pdf.fonttype'] = 42
+matplotlib.rcParams['ps.fonttype'] = 42
+
+LEGEND_SIZE=15
+LABEL_SIZE=18
+TICK_SIZE=15
+FIG_W_SIZE=6
+FIG_H_SIZE=3
+META_WIDTH = 5
+
 def get_op_name(name):
     return name.split('_')[-1]
 
@@ -56,16 +67,16 @@ def plot_cdf(stats_original, stats_compare):
         n1 = len(latencies_orig[api])
         durs1 = np.sort(latencies_orig[api]) / 1e3
         y1 = np.arange(n1) / float(n1)
-        plt.plot(durs1, y1, label="Original", linestyle='-')
+        plt.plot(durs1, y1, label="Original", linestyle='-', color='black')
         n2 = len(latencies_compare[api])
         durs2 = np.sort(latencies_compare[api]) / 1e3
         y2 = np.arange(n2) / float(n2)
-        plt.plot(durs2, y2, label="Regenerated", linestyle='--')
-        plt.xlabel('Latency (ms)', fontsize=14)
-        plt.ylabel('CDF', fontsize=14)
-        plt.xticks(fontsize=14)
-        plt.yticks(fontsize=14)
-        plt.legend(fontsize=14)
+        plt.plot(durs2, y2, label="Regenerated", linestyle='--', color='red')
+        plt.xlabel('Latency (ms)', fontsize=LABEL_SIZE)
+        plt.ylabel('CDF', fontsize=LABEL_SIZE)
+        plt.xticks(fontsize=TICK_SIZE)
+        plt.yticks(fontsize=TICK_SIZE)
+        plt.legend(fontsize=LEGEND_SIZE)
         plt.grid(True)
         plt.tight_layout()
         plt.savefig(save_path, bbox_inches='tight')
