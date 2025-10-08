@@ -12,7 +12,7 @@ import (
 // Workload specific flags
 var outfile = flag.String("outfile", "stats.csv", "Outfile where individual request information will be stored")
 var duration = flag.String("duration", "1m", "Duration for which the workload should be run")
-var tput = flag.Int64("tput", 500, "Desired throughput")
+var tput = flag.Int64("tput", 100, "Desired throughput")
 
 type ComplexWorkload interface {
 	ImplementsComplexWorkload(ctx context.Context) error
