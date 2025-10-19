@@ -1,0 +1,57 @@
+#!/bin/bash
+
+cd ../examples/apollo/wiring/build
+
+cp ../.local.env "$DOCKER_DIR/.env"
+
+set -a
+
+. ./.local.env
+
+# List of targets
+TARGETS=(
+  "RunCalls_B"
+)
+
+# Directory where docker-compose.yml lives
+DOCKER_DIR="docker"  # adjust if needed
+# wlgen_proc path
+WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+# Jaeger API endpoint
+JAEGER_API="http://localhost:12346/api/traces?service=unknown_service:servicea_proc&prettyPrint=true&limit=10000"
+
+# Directory to save traces
+OUTPUT_DIR="../../../../analysis/data/apollo/one_call"
+mkdir -p "$OUTPUT_DIR"
+
+# Throughput value
+TPUT=100
+
+for TARGET in "${TARGETS[@]}"; do
+    echo "=============================="
+    echo "Running target: $TARGET"
+
+    # Step 1: cd into Docker directory and restart Jaeger container using Docker Compose
+    echo "Restarting Jaeger container using Docker Compose..."
+    pushd "$DOCKER_DIR" > /dev/null
+    cp ../.local.env .env
+    docker-compose restart jaeger_ctr
+    popd > /dev/null
+
+    # Step 2: wait 10 seconds for Jaeger to be ready
+    echo "Waiting 10 seconds for Jaeger to be ready..."
+    sleep 10
+
+    # Step 3: run wlgen_proc
+    echo "Running workload generator for $TARGET..."
+    $WLGEN_PROC -tput $TPUT -target "$TARGET"
+
+    # Step 4: download traces from Jaeger
+    OUTPUT_FILE="${OUTPUT_DIR}/traces_${TARGET}.json"
+    echo "Downloading traces to $OUTPUT_FILE..."
+    curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
+
+    echo "Finished target: $TARGET"
+    echo "=============================="
+    echo
+done

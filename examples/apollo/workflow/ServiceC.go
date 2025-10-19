@@ -7,8 +7,7 @@ import (
 
 type ServiceC interface {
 	NoDep(ctx context.Context, m int, n int, k int) (float64, error)
-	D_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error)
-	D_NoDep_60(ctx context.Context, m int, n int, k int) (float64, error)
+	Calls_D(ctx context.Context, m int, n int, k int, prob int) (float64, error)
 }
 
 type ServiceCImpl struct {
@@ -23,23 +22,7 @@ func (s *ServiceCImpl) NoDep(ctx context.Context, m int, n int, k int) (float64,
 	return matmul(m, n, k), nil
 }
 
-func (s *ServiceCImpl) D_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-
-	local_res := matmul(m, n, k)
-	res += local_res
-
-	// Always call A.NoDep
-	res, err := s.serviceD.NoDep(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += res
-
-	return res, nil
-}
-
-func (s *ServiceCImpl) D_NoDep_60(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceCImpl) Calls_D(ctx context.Context, m int, n int, k int, probD int) (float64, error) {
 	var res float64
 
 	local_res := matmul(m, n, k)
@@ -47,8 +30,7 @@ func (s *ServiceCImpl) D_NoDep_60(ctx context.Context, m int, n int, k int) (flo
 
 	choice := rand.Intn(100)
 
-	// 60% probability of calling A.NoDep
-	if choice < 60 {
+	if choice < probD {
 		res, err := s.serviceD.NoDep(ctx, m/2, n/2, k/2)
 		if err != nil {
 			return res, err

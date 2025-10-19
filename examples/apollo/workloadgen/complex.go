@@ -3,6 +3,8 @@ package workloadgen
 import (
 	"context"
 	"flag"
+	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/blueprint-uservices/blueprint/runtime/core/workload"
@@ -13,6 +15,7 @@ import (
 var outfile = flag.String("outfile", "stats.csv", "Outfile where individual request information will be stored")
 var duration = flag.String("duration", "1m", "Duration for which the workload should be run")
 var tput = flag.Int64("tput", 100, "Desired throughput")
+var target = flag.String("target", "Calls_B", "API to invoke workload for")
 
 type ComplexWorkload interface {
 	ImplementsComplexWorkload(ctx context.Context) error
@@ -40,148 +43,46 @@ func statWrapper(fn FnType) workload.Stat {
 	return s
 }
 
-// -------------------- Wrappers for all ServiceA methods --------------------
+// -------------------- Wrappers for ServiceA methods --------------------
 
-func (w *complexWldGen) RunNoDep(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
+const Prob = 100
+
+func (w *complexWldGen) RunCalls_B(ctx context.Context) workload.Stat {
+	m, n, k := 512, 512, 512
 	return statWrapper(func() error {
-		_, err := w.serviceA.NoDep(ctx, m, n, k)
+		_, err := w.serviceA.Calls_B(ctx, m, n, k, Prob)
 		return err
 	})
 }
 
-func (w *complexWldGen) RunB_NoDep_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
+func (w *complexWldGen) RunCalls_B_Then_Calls_C(ctx context.Context) workload.Stat {
+	m, n, k := 256, 256, 256
 	return statWrapper(func() error {
-		_, err := w.serviceA.B_NoDep_100(ctx, m, n, k)
+		_, err := w.serviceA.Calls_B_Then_Calls_C(ctx, m, n, k, Prob, Prob)
 		return err
 	})
 }
 
-func (w *complexWldGen) RunB_NoDep_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
+func (w *complexWldGen) RunCalls_B_And_Calls_C_Conc(ctx context.Context) workload.Stat {
+	m, n, k := 256, 256, 256
 	return statWrapper(func() error {
-		_, err := w.serviceA.B_NoDep_60(ctx, m, n, k)
+		_, err := w.serviceA.Calls_B_And_Calls_C_Conc(ctx, m, n, k, Prob, Prob)
 		return err
 	})
 }
 
-func (w *complexWldGen) RunB_NoDep_50_then_C_NoDep_50(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
+func (w *complexWldGen) RunCalls_B_Which_Calls_C(ctx context.Context) workload.Stat {
+	m, n, k := 256, 256, 256
 	return statWrapper(func() error {
-		_, err := w.serviceA.B_NoDep_50_then_C_NoDep_50(ctx, m, n, k)
+		_, err := w.serviceA.Calls_B_Which_Calls_C(ctx, m, n, k, Prob, Prob)
 		return err
 	})
 }
 
-func (w *complexWldGen) RunB_NoDep_100_conc_C_NoDep_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
+func (w *complexWldGen) RunCalls_B_Which_Calls_C_Which_Calls_D(ctx context.Context) workload.Stat {
+	m, n, k := 256, 256, 256
 	return statWrapper(func() error {
-		_, err := w.serviceA.B_NoDep_100_conc_C_NoDep_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_NoDep_50_Conc_C_NoDep_50(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_NoDep_50_conc_C_NoDep_50(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_NoDep_100_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_NoDep_100_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_NoDep_100_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_NoDep_100_60(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_NoDep_60_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_NoDep_60_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_NoDep_60_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_NoDep_60_60(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_D_NoDep_100_100_100(ctx context.Context) workload.Stat {
-	m, n, k := 64, 64, 64
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_100_100_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_100_100_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_100_100_60(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_100_60_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_100_60_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_100_60_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_100_60_60(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_60_100_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_60_100_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_60_100_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_60_100_60(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_60_60_100(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_60_60_100(ctx, m, n, k)
-		return err
-	})
-}
-
-func (w *complexWldGen) RunB_C_A_NoDep_60_60_60(ctx context.Context) workload.Stat {
-	m, n, k := 32, 32, 32
-	return statWrapper(func() error {
-		_, err := w.serviceA.B_C_D_NoDep_60_60_60(ctx, m, n, k)
+		_, err := w.serviceA.Calls_B_Which_Calls_C_Which_Calls_D(ctx, m, n, k, Prob, Prob, Prob)
 		return err
 	})
 }
@@ -192,35 +93,33 @@ func (w *complexWldGen) Run(ctx context.Context) error {
 	wrk := workload.NewWorkload()
 
 	// Add all ServiceA APIs into workload generator
-	//0
-	//wrk.AddAPI("NoDep", w.RunNoDep, 100)
 
-	//1
-	//wrk.AddAPI("B_NoDep_100", w.RunB_NoDep_100, 50)
-	//wrk.AddAPI("B_NoDep_60", w.RunB_NoDep_60, 50)
+	t := reflect.TypeOf(w)
+	v := reflect.ValueOf(w)
 
-	//1 serial
-	//wrk.AddAPI("B_NoDep_50_then_C_NoDep_50", w.RunB_NoDep_50_then_C_NoDep_50, 100)
+	apis := map[string]workload.RequestFunction{}
 
-	//1 conc
-	//wrk.AddAPI("B_NoDep_100_Conc_C_NoDep_100", w.RunB_NoDep_100_conc_C_NoDep_100, 50)
-	//wrk.AddAPI("B_NoDep_50_Conc_C_NoDep_50", w.RunB_NoDep_50_Conc_C_NoDep_50, 50)
+	for i := 0; i < t.NumMethod(); i++ {
+		method := t.Method(i)
+		if !reflect.DeepEqual(method.Type, reflect.TypeOf(func(*complexWldGen, context.Context) workload.Stat { return workload.Stat{} })) {
+			println(method.Type.String())
+			continue
+		}
 
-	//2
-	//wrk.AddAPI("B_C_NoDep_100_100", w.RunB_C_NoDep_100_100, 25)
-	//wrk.AddAPI("B_C_NoDep_100_60", w.RunB_C_NoDep_100_60, 25)
-	//wrk.AddAPI("B_C_NoDep_60_100", w.RunB_C_NoDep_60_100, 25)
-	//wrk.AddAPI("B_C_NoDep_60_60", w.RunB_C_NoDep_60_60, 25)
+		methodName := method.Name
+		fn := v.MethodByName(methodName).Interface().(func(context.Context) workload.Stat)
+		apis[methodName] = fn
+	}
 
-	//3
-	wrk.AddAPI("B_C_D_NoDep_100_100_100", w.RunB_C_D_NoDep_100_100_100, 20)
-	wrk.AddAPI("B_C_D_NoDep_100_100_60", w.RunB_C_A_NoDep_100_100_60, 10)
-	wrk.AddAPI("B_C_D_NoDep_100_60_100", w.RunB_C_A_NoDep_100_60_100, 10)
-	wrk.AddAPI("B_C_D_NoDep_100_60_60", w.RunB_C_A_NoDep_100_60_60, 10)
-	wrk.AddAPI("B_C_D_NoDep_60_100_100", w.RunB_C_A_NoDep_60_100_100, 10)
-	wrk.AddAPI("B_C_D_NoDep_60_100_60", w.RunB_C_A_NoDep_60_100_60, 10)
-	wrk.AddAPI("B_C_D_NoDep_60_60_100", w.RunB_C_A_NoDep_60_60_100, 10)
-	wrk.AddAPI("B_C_D_NoDep_60_60_60", w.RunB_C_A_NoDep_60_60_60, 20)
+	if fn, ok := apis[*target]; ok {
+		wrk.AddAPI(*target, fn, 100)
+	} else {
+		fmt.Println("Unknown API:", *target)
+		fmt.Println("Available APIs:")
+		for k := range apis {
+			fmt.Println("  -", k)
+		}
+	}
 
 	engine, err := workload.NewEngine(*outfile, *tput, *duration, wrk)
 	if err != nil {

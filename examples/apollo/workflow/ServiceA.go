@@ -11,27 +11,15 @@ type ServiceA interface {
 	NoDep(ctx context.Context, m int, n int, k int) (float64, error)
 
 	// 1 - Single-level nested
-	B_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_NoDep_60(ctx context.Context, m int, n int, k int) (float64, error)
-	B_NoDep_50_then_C_NoDep_50(ctx context.Context, m int, n int, k int) (float64, error)
-	B_NoDep_100_conc_C_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_NoDep_50_conc_C_NoDep_50(ctx context.Context, m int, n int, k int) (float64, error)
+	Calls_B(ctx context.Context, m int, n int, k int, probB int) (float64, error)
+	Calls_B_Then_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error)
+	Calls_B_And_Calls_C_Conc(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error)
 
 	// 2 - Two-level nested
-	B_C_NoDep_100_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_NoDep_100_60(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_NoDep_60_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_NoDep_60_60(ctx context.Context, m int, n int, k int) (float64, error)
+	Calls_B_Which_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error)
 
 	// 3 - Three-level nested
-	B_C_D_NoDep_100_100_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_100_100_60(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_100_60_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_100_60_60(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_60_100_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_60_100_60(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_60_60_100(ctx context.Context, m int, n int, k int) (float64, error)
-	B_C_D_NoDep_60_60_60(ctx context.Context, m int, n int, k int) (float64, error)
+	Calls_B_Which_Calls_C_Which_Calls_D(ctx context.Context, m int, n int, k int, probB int, probC int, probD int) (float64, error)
 }
 
 type ServiceAImpl struct {
@@ -43,7 +31,6 @@ func NewServiceAImpl(ctx context.Context, serviceB ServiceB, serviceC ServiceC) 
 	return &ServiceAImpl{serviceB, serviceC}, nil
 }
 
-// 0
 func (s *ServiceAImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
 	var res float64
 	local_res := matmul(m, n, k)
@@ -51,24 +38,11 @@ func (s *ServiceAImpl) NoDep(ctx context.Context, m int, n int, k int) (float64,
 	return res, nil
 }
 
-// 1
-func (s *ServiceAImpl) B_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceAImpl) Calls_B(ctx context.Context, m int, n int, k int, probB int) (float64, error) {
 	var res float64
 	res += matmul(m, n, k)
 
-	call_res, err := s.serviceB.NoDep(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += call_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_NoDep_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
+	if rand.Intn(100) < probB {
 		call_res, err := s.serviceB.NoDep(ctx, m/2, n/2, k/2)
 		if err != nil {
 			return res, err
@@ -78,29 +52,30 @@ func (s *ServiceAImpl) B_NoDep_60(ctx context.Context, m int, n int, k int) (flo
 	return res, nil
 }
 
-func (s *ServiceAImpl) B_NoDep_50_then_C_NoDep_50(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceAImpl) Calls_B_Then_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
 	res += matmul(m, n, k)
 
-	if rand.Intn(100) < 50 {
+	if rand.Intn(100) < probB {
 		b_res, err := s.serviceB.NoDep(ctx, m/2, n/2, k/2)
 		if err != nil {
 			return res, err
 		}
 		res += b_res
+	}
 
-		if rand.Intn(100) < 50 {
-			c_res, err := s.serviceC.NoDep(ctx, m/2, n/2, k/2)
-			if err != nil {
-				return res, err
-			}
-			res += c_res
+	if rand.Intn(100) < probC {
+		c_res, err := s.serviceC.NoDep(ctx, m/2, n/2, k/2)
+		if err != nil {
+			return res, err
 		}
+		res += c_res
 	}
+
 	return res, nil
 }
 
-func (s *ServiceAImpl) B_NoDep_100_conc_C_NoDep_100(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceAImpl) Calls_B_And_Calls_C_Conc(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
 	res += matmul(m, n, k)
 
@@ -108,45 +83,14 @@ func (s *ServiceAImpl) B_NoDep_100_conc_C_NoDep_100(ctx context.Context, m int, 
 	var err1, err2 error
 	var b_res, c_res float64
 
-	wg.Add(2)
-
-	go func() {
-		defer wg.Done()
-		b_res, err1 = s.serviceB.NoDep(ctx, m/2, n/2, k/2)
-	}()
-
-	go func() {
-		defer wg.Done()
-		c_res, err2 = s.serviceC.NoDep(ctx, m/2, n/2, k/2)
-	}()
-
-	wg.Wait()
-	if err1 != nil {
-		return res, err1
-	}
-	if err2 != nil {
-		return res, err2
-	}
-	res += b_res + c_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_NoDep_50_conc_C_NoDep_50(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	var wg sync.WaitGroup
-	var err1, err2 error
-	var b_res, c_res float64
-
-	if rand.Intn(100) < 50 {
+	if rand.Intn(100) < probB {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			b_res, err1 = s.serviceB.NoDep(ctx, m/2, n/2, k/2)
 		}()
 	}
-	if rand.Intn(100) < 50 {
+	if rand.Intn(100) < probC {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -165,37 +109,12 @@ func (s *ServiceAImpl) B_NoDep_50_conc_C_NoDep_50(ctx context.Context, m int, n 
 	return res, nil
 }
 
-// 2
-func (s *ServiceAImpl) B_C_NoDep_100_100(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceAImpl) Calls_B_Which_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
 	res += matmul(m, n, k)
 
-	b_res, err := s.serviceB.C_NoDep_100(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += b_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_NoDep_100_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	b_res, err := s.serviceB.C_NoDep_60(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += b_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_NoDep_60_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
-		b_res, err := s.serviceB.C_NoDep_100(ctx, m/2, n/2, k/2)
+	if rand.Intn(100) < probB {
+		b_res, err := s.serviceB.Calls_C(ctx, m/2, n/2, k/2, probC)
 		if err != nil {
 			return res, err
 		}
@@ -204,117 +123,12 @@ func (s *ServiceAImpl) B_C_NoDep_60_100(ctx context.Context, m int, n int, k int
 	return res, nil
 }
 
-func (s *ServiceAImpl) B_C_NoDep_60_60(ctx context.Context, m int, n int, k int) (float64, error) {
+func (s *ServiceAImpl) Calls_B_Which_Calls_C_Which_Calls_D(ctx context.Context, m int, n int, k int, probB int, probC int, probD int) (float64, error) {
 	var res float64
 	res += matmul(m, n, k)
 
-	if rand.Intn(100) < 60 {
-		b_res, err := s.serviceB.C_NoDep_60(ctx, m/2, n/2, k/2)
-		if err != nil {
-			return res, err
-		}
-		res += b_res
-	}
-	return res, nil
-}
-
-// 3
-func (s *ServiceAImpl) B_C_D_NoDep_100_100_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	call_res, err := s.serviceB.C_D_NoDep_100_100(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += call_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_100_100_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	call_res, err := s.serviceB.C_D_NoDep_100_60(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += call_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_100_60_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	call_res, err := s.serviceB.C_D_NoDep_60_100(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += call_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_100_60_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	call_res, err := s.serviceB.C_D_NoDep_60_60(ctx, m/2, n/2, k/2)
-	if err != nil {
-		return res, err
-	}
-	res += call_res
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_60_100_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
-		call_res, err := s.serviceB.C_D_NoDep_100_100(ctx, m/2, n/2, k/2)
-		if err != nil {
-			return res, err
-		}
-		res += call_res
-	}
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_60_100_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
-		call_res, err := s.serviceB.C_D_NoDep_100_60(ctx, m/2, n/2, k/2)
-		if err != nil {
-			return res, err
-		}
-		res += call_res
-	}
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_60_60_100(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
-		call_res, err := s.serviceB.C_D_NoDep_60_100(ctx, m/2, n/2, k/2)
-		if err != nil {
-			return res, err
-		}
-		res += call_res
-	}
-	return res, nil
-}
-
-func (s *ServiceAImpl) B_C_D_NoDep_60_60_60(ctx context.Context, m int, n int, k int) (float64, error) {
-	var res float64
-	res += matmul(m, n, k)
-
-	if rand.Intn(100) < 60 {
-		call_res, err := s.serviceB.C_D_NoDep_60_60(ctx, m/2, n/2, k/2)
+	if rand.Intn(100) < probB {
+		call_res, err := s.serviceB.Calls_C_Which_Calls_D(ctx, m/2, n/2, k/2, probC, probD)
 		if err != nil {
 			return res, err
 		}
