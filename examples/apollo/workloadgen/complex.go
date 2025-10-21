@@ -15,7 +15,7 @@ import (
 var outfile = flag.String("outfile", "stats.csv", "Outfile where individual request information will be stored")
 var duration = flag.String("duration", "1m", "Duration for which the workload should be run")
 var tput = flag.Int64("tput", 100, "Desired throughput")
-var target = flag.String("target", "Calls_B", "API to invoke workload for")
+var target = flag.String("target", "RunCalls_B", "API to invoke workload for")
 
 type ComplexWorkload interface {
 	ImplementsComplexWorkload(ctx context.Context) error

@@ -2,8 +2,11 @@ package workflow
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
+	"runtime"
 	"sync"
+	"time"
 )
 
 type ServiceA interface {
@@ -28,7 +31,18 @@ type ServiceAImpl struct {
 }
 
 func NewServiceAImpl(ctx context.Context, serviceB ServiceB, serviceC ServiceC) (ServiceA, error) {
-	return &ServiceAImpl{serviceB, serviceC}, nil
+	a := &ServiceAImpl{serviceB, serviceC}
+	go a.gcs()
+	return a, nil
+}
+
+func (s *ServiceAImpl) gcs() {
+	for {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		fmt.Println("Number of GCs", m.NumGC)
+		time.Sleep(1 * time.Second)
+	}
 }
 
 func (s *ServiceAImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
