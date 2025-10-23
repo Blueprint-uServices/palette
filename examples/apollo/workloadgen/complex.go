@@ -48,7 +48,7 @@ func statWrapper(fn FnType) workload.Stat {
 const Prob = 100
 
 func (w *complexWldGen) RunCalls_B(ctx context.Context) workload.Stat {
-	m, n, k := 512, 512, 512
+	m, n, k := 200, 32, 32
 	return statWrapper(func() error {
 		_, err := w.serviceA.Calls_B(ctx, m, n, k, Prob)
 		return err
@@ -56,7 +56,7 @@ func (w *complexWldGen) RunCalls_B(ctx context.Context) workload.Stat {
 }
 
 func (w *complexWldGen) RunCalls_B_Then_Calls_C(ctx context.Context) workload.Stat {
-	m, n, k := 256, 256, 256
+	m, n, k := 200, 32, 32
 	return statWrapper(func() error {
 		_, err := w.serviceA.Calls_B_Then_Calls_C(ctx, m, n, k, Prob, Prob)
 		return err
@@ -64,7 +64,7 @@ func (w *complexWldGen) RunCalls_B_Then_Calls_C(ctx context.Context) workload.St
 }
 
 func (w *complexWldGen) RunCalls_B_And_Calls_C_Conc(ctx context.Context) workload.Stat {
-	m, n, k := 256, 256, 256
+	m, n, k := 200, 32, 32
 	return statWrapper(func() error {
 		_, err := w.serviceA.Calls_B_And_Calls_C_Conc(ctx, m, n, k, Prob, Prob)
 		return err
@@ -72,7 +72,7 @@ func (w *complexWldGen) RunCalls_B_And_Calls_C_Conc(ctx context.Context) workloa
 }
 
 func (w *complexWldGen) RunCalls_B_Which_Calls_C(ctx context.Context) workload.Stat {
-	m, n, k := 256, 256, 256
+	m, n, k := 200, 32, 32
 	return statWrapper(func() error {
 		_, err := w.serviceA.Calls_B_Which_Calls_C(ctx, m, n, k, Prob, Prob)
 		return err
@@ -80,7 +80,7 @@ func (w *complexWldGen) RunCalls_B_Which_Calls_C(ctx context.Context) workload.S
 }
 
 func (w *complexWldGen) RunCalls_B_Which_Calls_C_Which_Calls_D(ctx context.Context) workload.Stat {
-	m, n, k := 256, 256, 256
+	m, n, k := 200, 32, 32
 	return statWrapper(func() error {
 		_, err := w.serviceA.Calls_B_Which_Calls_C_Which_Calls_D(ctx, m, n, k, Prob, Prob, Prob)
 		return err

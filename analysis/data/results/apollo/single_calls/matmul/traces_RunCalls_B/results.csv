@@ -1,0 +1,4 @@
+,Mechanism,Root Node,MSE,R²,Samples,File
+0,gp,Servicea@Calls_B,637040533.1854275,-36.9416959037595,831,traces_RunCalls_B.json
+1,linear,Servicea@Calls_B,16936683.991731476,-0.008737246936372678,831,traces_RunCalls_B.json
+2,rf,Servicea@Calls_B,26027152.482166808,-0.5501592964284896,831,traces_RunCalls_B.json
