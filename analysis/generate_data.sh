@@ -1,8 +1,24 @@
 #!/bin/bash
 
-cd ../examples/apollo/wiring/build
+DOCKER_DIR="docker"  # adjust if needed
 
-cp ../.local.env "$DOCKER_DIR/.env"
+cd ../examples/apollo/wiring
+
+rm -rf build
+
+go run main.go -w default -o build
+
+cd build
+
+cd docker
+
+cp ../.local.env .env
+
+docker compose build
+
+docker compose up -d
+
+cd ..
 
 set -a
 
@@ -17,19 +33,17 @@ TARGETS=(
   "RunCalls_B_Which_Calls_C_Which_Calls_D"
 )
 
-# Directory where docker-compose.yml lives
-DOCKER_DIR="docker"  # adjust if needed
 # wlgen_proc path
 WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
 # Jaeger API endpoint
 JAEGER_API="http://localhost:12346/api/traces?service=unknown_service:servicea_proc&prettyPrint=true&limit=10000"
 
 # Directory to save traces
-OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep"
+OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep100"
 mkdir -p "$OUTPUT_DIR"
 
 # Throughput value
-TPUT=100
+TPUT=15
 
 for TARGET in "${TARGETS[@]}"; do
     echo "=============================="
