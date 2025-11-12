@@ -10,5 +10,8 @@ func main() {
 	cmdbuilder.MakeAndExecute(
 		name,
 		specs.Default,
+		specs.Process,
+		//specs.GCM,
+		//specs.Regen,
 	)
 }

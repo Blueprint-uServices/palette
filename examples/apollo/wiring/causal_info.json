@@ -1,0 +1,38 @@
+{
+    "services": [
+        {
+            "name": "unknown_service:servicea_proc",
+            "apis": [
+                {
+                    "name": "ServiceAServer_Calls_B",
+                    "predecessors": [
+                        {
+                            "name": "ServiceAServer_Calls_B_called",
+                            "coeff": 0.0
+                        },
+                        {
+                            "name": "ServiceBServer_NoDep_latency",
+                            "coeff": 1.0247464819354446
+                        }
+                    ],
+                    "model": "linear_reg",
+                    "intercept": 202706.8506439158,
+                    "err_mean": 15.789397788621294,
+                    "err_stddev": 3812.0116484693076
+                }
+            ]
+        },
+        {
+            "name": "unknown_service:serviceb_proc",
+            "apis": [
+                {
+                    "name": "ServiceBServer_NoDep",
+                    "predecessors": [],
+                    "model": "normal",
+                    "mean": 103527.49854510184,
+                    "stderr": 2262.994553018432
+                }
+            ]
+        }
+    ]
+}
