@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"flag"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -13,6 +14,8 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
+
+var workload_mechanism = flag.String("work_mech", "mmul", "Mechanism to use for workload (mmul/sleep)")
 
 var GCM = cmdbuilder.SpecOption{
 	Name:        "gcm",
@@ -43,7 +46,7 @@ func makeGCMSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateGCMWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "servicea")
+	all_services, err := palette.CreateGCMWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism)
 	if err != nil {
 		return services, err
 	}
