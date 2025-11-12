@@ -17,7 +17,7 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 	return &GCMGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
-func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string) error {
+func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -29,14 +29,15 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
 	}
-	args := serviceGCMArgs{sargs, info, api_infos}
+	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
 }
 
 type serviceGCMArgs struct {
 	serviceArgs
-	Info     *topology.GCMServiceInfo
-	ApiInfos map[string]topology.GCMAPIInfo
+	Info              *topology.GCMServiceInfo
+	ApiInfos          map[string]topology.GCMAPIInfo
+	WorkloadMechanism string
 }
 
 func (s *serviceGCMArgs) GetMean(name string) (string, error) {
@@ -162,6 +163,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 }
 
 {{$receiver := .Name -}}
+{{$mechanism := .WorkloadMechanism -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	api_start := time.Now()
@@ -191,7 +193,13 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	baggage.Set("exec", float64(api_dur / 1e3))
 	ctx = gcm.SetBaggage(ctx, baggage)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
-	gcm.DoWork(sample_work)
+	{{- if eq $mechanism "mmul" }}
+    gcm.DoWorkMMul(sample_work)
+    {{- else if eq $mechanism "sleep" }}
+    gcm.DoWorkSleep(sample_work)
+    {{- else }}
+    panic("unknown workload mechanism: {{$mechanism}}")
+    {{- end }}
 	res := make([]byte, {{$f.ResultSize}})
 	return res, nil
 }
