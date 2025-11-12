@@ -28,7 +28,7 @@ type APIInfo struct {
 	Name       string
 	MsgSize    int64
 	ResultSize int64
-	Configs    []*benchmark.Config
+	Configs    []benchmark.Config
 	Outcalls   []Outcall
 	States     []topology.State
 	OutcallMap map[string]Outcall

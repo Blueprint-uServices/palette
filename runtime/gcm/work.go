@@ -6,7 +6,7 @@ import (
 	"github.com/blueprint-uservices/palette/runtime/mmul"
 )
 
-func DoWork(latency float64) {
+func DoWorkMMul(latency float64) {
 	if latency < 0 {
 		return
 	}
@@ -22,5 +22,13 @@ func DoWork(latency float64) {
 			mmul.MatrixMultiply(4, 4, 4)
 		}
 	}
+
+}
+
+func DoWorkSleep(latency float64) {
+	println(latency)
+	println("slept")
+	time.Sleep(time.Microsecond * time.Duration(int64(latency)))
+	println("done")
 
 }
