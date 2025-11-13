@@ -26,9 +26,5 @@ func DoWorkMMul(latency float64) {
 }
 
 func DoWorkSleep(latency float64) {
-	println(latency)
-	println("slept")
 	time.Sleep(time.Microsecond * time.Duration(int64(latency)))
-	println("done")
-
 }
