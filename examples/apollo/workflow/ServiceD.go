@@ -15,5 +15,5 @@ func NewServiceDImpl(ctx context.Context) (ServiceD, error) {
 }
 
 func (s *ServiceDImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
-	return matmul(m, n, k), nil
+	return matmul(m, n, k, "d"), nil
 }

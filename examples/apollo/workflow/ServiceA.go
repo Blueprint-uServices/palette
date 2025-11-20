@@ -47,14 +47,14 @@ func (s *ServiceAImpl) gcs() {
 
 func (s *ServiceAImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
 	var res float64
-	local_res := matmul(m, n, k)
+	local_res := matmul(m, n, k, "a")
 	res += local_res
 	return res, nil
 }
 
 func (s *ServiceAImpl) Calls_B(ctx context.Context, m int, n int, k int, probB int) (float64, error) {
 	var res float64
-	res += matmul(m, n, k)
+	res += matmul(m, n, k, "a")
 
 	if rand.Intn(100) < probB {
 		call_res, err := s.serviceB.NoDep(ctx, m/2, n/2, k/2)
@@ -68,7 +68,7 @@ func (s *ServiceAImpl) Calls_B(ctx context.Context, m int, n int, k int, probB i
 
 func (s *ServiceAImpl) Calls_B_Then_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
-	res += matmul(m, n, k)
+	res += matmul(m, n, k, "a")
 
 	if rand.Intn(100) < probB {
 		b_res, err := s.serviceB.NoDep(ctx, m/2, n/2, k/2)
@@ -91,7 +91,7 @@ func (s *ServiceAImpl) Calls_B_Then_Calls_C(ctx context.Context, m int, n int, k
 
 func (s *ServiceAImpl) Calls_B_And_Calls_C_Conc(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
-	res += matmul(m, n, k)
+	res += matmul(m, n, k, "a")
 
 	var wg sync.WaitGroup
 	var err1, err2 error
@@ -125,7 +125,7 @@ func (s *ServiceAImpl) Calls_B_And_Calls_C_Conc(ctx context.Context, m int, n in
 
 func (s *ServiceAImpl) Calls_B_Which_Calls_C(ctx context.Context, m int, n int, k int, probB int, probC int) (float64, error) {
 	var res float64
-	res += matmul(m, n, k)
+	res += matmul(m, n, k, "a")
 
 	if rand.Intn(100) < probB {
 		b_res, err := s.serviceB.Calls_C(ctx, m/2, n/2, k/2, probC)
@@ -139,7 +139,7 @@ func (s *ServiceAImpl) Calls_B_Which_Calls_C(ctx context.Context, m int, n int, 
 
 func (s *ServiceAImpl) Calls_B_Which_Calls_C_Which_Calls_D(ctx context.Context, m int, n int, k int, probB int, probC int, probD int) (float64, error) {
 	var res float64
-	res += matmul(m, n, k)
+	res += matmul(m, n, k, "a")
 
 	if rand.Intn(100) < probB {
 		call_res, err := s.serviceB.Calls_C_Which_Calls_D(ctx, m/2, n/2, k/2, probC, probD)

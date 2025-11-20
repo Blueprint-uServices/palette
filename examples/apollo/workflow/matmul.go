@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-func matmul(m int, n int, k int) float64 {
+func matmul(m int, n int, k int, service string) float64 {
 
 	//a_data := make([]float64, m*k)
 	//b_data := make([]float64, k*n)
@@ -24,7 +24,14 @@ func matmul(m int, n int, k int) float64 {
 	//
 	//return C.Norm(1.0)
 
-	time.Sleep(time.Duration(m) * time.Millisecond)
+	var sleep_times map[string]int
+	sleep_times = make(map[string]int)
+	sleep_times["a"] = 200
+	sleep_times["b"] = 100
+	sleep_times["c"] = 50
+	sleep_times["d"] = 25
+
+	time.Sleep(time.Duration(sleep_times[service]) * time.Millisecond)
 
 	return 0
 }

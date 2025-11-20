@@ -19,13 +19,13 @@ func NewServiceCImpl(ctx context.Context, serviced ServiceD) (ServiceC, error) {
 }
 
 func (s *ServiceCImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
-	return matmul(m, n, k), nil
+	return matmul(m, n, k, "c"), nil
 }
 
 func (s *ServiceCImpl) Calls_D(ctx context.Context, m int, n int, k int, probD int) (float64, error) {
 	var res float64
 
-	local_res := matmul(m, n, k)
+	local_res := matmul(m, n, k, "c")
 	res += local_res
 
 	choice := rand.Intn(100)

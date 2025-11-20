@@ -20,13 +20,13 @@ func NewServiceBImpl(ctx context.Context, servicec ServiceC) (ServiceB, error) {
 }
 
 func (s *ServiceBImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
-	return matmul(m, n, k), nil
+	return matmul(m, n, k, "b"), nil
 }
 
 func (s *ServiceBImpl) Calls_C(ctx context.Context, m int, n int, k int, probC int) (float64, error) {
 	var res float64
 
-	local_res := matmul(m, n, k)
+	local_res := matmul(m, n, k, "b")
 	res += local_res
 
 	// Always call C.NoDep
@@ -46,7 +46,7 @@ func (s *ServiceBImpl) Calls_C(ctx context.Context, m int, n int, k int, probC i
 func (s *ServiceBImpl) Calls_C_Which_Calls_D(ctx context.Context, m int, n int, k int, probC int, probD int) (float64, error) {
 	var res float64
 
-	local_res := matmul(m, n, k)
+	local_res := matmul(m, n, k, "b")
 	res += local_res
 
 	// Always call C.NoDep

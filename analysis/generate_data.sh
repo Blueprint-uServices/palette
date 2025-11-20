@@ -5,6 +5,15 @@ DOCKER_DIR="docker"  # adjust if needed
 cd ../examples/apollo/wiring
 
 rm -rf build
+rm -rf gcm-build
+rm -rf process-build
+rm -rf causal_data.csv
+rm -rf causal_info.json
+rm -rf output.csv
+rm -rf topology.json
+
+echo "Press Enter to start..."
+read  # waits for user to press Enter
 
 go run main.go -w default -o build
 
@@ -39,7 +48,7 @@ WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
 JAEGER_API="http://localhost:12346/api/traces?service=unknown_service:servicea_proc&prettyPrint=true&limit=10000"
 
 # Directory to save traces
-OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep60"
+OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep_a200b100c50d25_p_100"
 mkdir -p "$OUTPUT_DIR"
 
 # Throughput value
@@ -79,12 +88,14 @@ cd docker
 docker compose stop
 docker compose rm -f
 
-cd ../
+cd ../../
 
 echo "PWD = $(pwd)"
 ls -a
 
-go run main.go -w process -o process-build -trace_dir ../../../analysis/data/apollo/single_calls/sleep60/gen
+echo "${OUTPUT_DIR#../}"
+
+go run main.go -w process -o process-build -trace_dir "${OUTPUT_DIR#../}"
 
 go run main.go -w gcm -o gcm-build -work_mech sleep
 
@@ -104,8 +115,8 @@ set -a
 
 . ./.local.env
 
-OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep60/gcm/"
-mkdir -p "$OUTPUT_DIR"
+GCM_DIR="$OUTPUT_DIR/gcm"
+mkdir -p "$GCM_DIR"
 
 for TARGET in "${TARGETS[@]}"; do
     echo "=============================="
@@ -122,12 +133,14 @@ for TARGET in "${TARGETS[@]}"; do
     echo "Waiting 10 seconds for Jaeger to be ready..."
     sleep 10
 
+    FLAG_NAME=$(echo "$TARGET" | sed 's/^Run/ServiceAServer_/')
+
     # Step 3: run wlgen_proc
     echo "Running workload generator for $TARGET..."
-    $WLGEN_PROC -tput $TPUT -target "$TARGET"
+    $WLGEN_PROC -tput $TPUT -"${FLAG_NAME}" 100
 
     # Step 4: download traces from Jaeger
-    OUTPUT_FILE="${OUTPUT_DIR}/traces_${TARGET}.json"
+    OUTPUT_FILE="${GCM_DIR}/traces_${TARGET}.json"
     echo "Downloading traces to $OUTPUT_FILE..."
     curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
 
