@@ -45,7 +45,7 @@ func statWrapper(fn FnType) workload.Stat {
 
 // -------------------- Wrappers for ServiceA methods --------------------
 
-const Prob = 100
+const Prob = 60
 
 func (w *complexWldGen) RunCalls_B(ctx context.Context) workload.Stat {
 	m, n, k := 200, 32, 32

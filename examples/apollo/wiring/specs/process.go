@@ -15,6 +15,7 @@ var topo_file_ptr = flag.String("topo_file", "topology.json", "Name of the topol
 var causal_data_file_ptr = flag.String("causal_data_file", "causal_data.csv", "Name of the file to hold parsed causal data")
 var causal_info_file_ptr = flag.String("causal_info_file", "causal_info.json", "Name of the file to hold fitted causal parameters")
 var input_dir_ptr = flag.String("trace_dir", "", "Trace directory containing json trace files")
+var causal_mechanism = flag.String("causal_mechanism", "linear", "Mechanism to use for Causal Models")
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",
@@ -62,7 +63,7 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Generated topology")
 
 	log.Println("Fitting causal model")
-	err = gcm.FitGCM(*topo_file_ptr, *causal_data_file_ptr, *causal_info_file_ptr)
+	err = gcm.FitGCM(*topo_file_ptr, *causal_data_file_ptr, *causal_info_file_ptr, *causal_mechanism)
 	if err != nil {
 		return services, err
 	}

@@ -1,0 +1,88 @@
+
+    <html>
+    <head>
+        <title>Experiment Results Index</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                margin: 40px;
+            }
+            table {
+                width: 90%;
+                margin: auto;
+                border-collapse: collapse;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            }
+            th, td {
+                border: 1px solid #ddd;
+                padding: 12px 15px;
+                text-align: center;
+            }
+            th {
+                background-color: #f4f4f4;
+                color: #333;
+            }
+            tr:hover {
+                background-color: #f9f9f9;
+            }
+            h1 {
+                text-align: center;
+            }
+            a {
+                color: #007BFF;
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Experiment Results Summary</h1>
+        <table>
+            <tr>
+                <th>Experiment</th>
+                <th>Best Model</th>
+                <th>R²</th>
+                <th>Files</th>
+            </tr>
+            
+        <tr>
+            <td><b>depth_2_service_call_chain</b></td>
+            <td>gp</td>
+            <td>0.4119</td>
+            <td><a href="traces_RunCalls_B/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunCalls_B/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunCalls_B/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunCalls_B/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunCalls_B/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>only_concurrent_downstream_calls</b></td>
+            <td>linear</td>
+            <td>0.3338</td>
+            <td><a href="traces_RunCalls_B_And_Calls_C_Conc/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunCalls_B_And_Calls_C_Conc/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunCalls_B_And_Calls_C_Conc/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunCalls_B_And_Calls_C_Conc/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunCalls_B_And_Calls_C_Conc/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>only_serial_downstream_calls</b></td>
+            <td>linear</td>
+            <td>0.4776</td>
+            <td><a href="traces_RunCalls_B_Then_Calls_C/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunCalls_B_Then_Calls_C/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunCalls_B_Then_Calls_C/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunCalls_B_Then_Calls_C/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunCalls_B_Then_Calls_C/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>depth_3_service_call_chain</b></td>
+            <td>linear</td>
+            <td>0.7224</td>
+            <td><a href="traces_RunCalls_B_Which_Calls_C/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunCalls_B_Which_Calls_C/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunCalls_B_Which_Calls_C/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunCalls_B_Which_Calls_C/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunCalls_B_Which_Calls_C/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>depth_4_service_call_chain</b></td>
+            <td>rf</td>
+            <td>0.7209</td>
+            <td><a href="traces_RunCalls_B_Which_Calls_C_Which_Calls_D/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunCalls_B_Which_Calls_C_Which_Calls_D/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunCalls_B_Which_Calls_C_Which_Calls_D/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunCalls_B_Which_Calls_C_Which_Calls_D/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunCalls_B_Which_Calls_C_Which_Calls_D/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        </table>
+    </body>
+    </html>
+    

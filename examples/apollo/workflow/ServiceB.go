@@ -20,6 +20,7 @@ func NewServiceBImpl(ctx context.Context, servicec ServiceC) (ServiceB, error) {
 }
 
 func (s *ServiceBImpl) NoDep(ctx context.Context, m int, n int, k int) (float64, error) {
+	println("Hello B")
 	return matmul(m, n, k, "b"), nil
 }
 

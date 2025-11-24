@@ -48,7 +48,7 @@ WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
 JAEGER_API="http://localhost:12346/api/traces?service=unknown_service:servicea_proc&prettyPrint=true&limit=10000"
 
 # Directory to save traces
-OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep_a200b100c50d25_p_100"
+OUTPUT_DIR="../../../../analysis/data/apollo/single_calls/sleep_a200b100c50d25_p_50_repeat"
 mkdir -p "$OUTPUT_DIR"
 
 # Throughput value

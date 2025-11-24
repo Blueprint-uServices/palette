@@ -53,6 +53,7 @@ func (s *ServiceAImpl) NoDep(ctx context.Context, m int, n int, k int) (float64,
 }
 
 func (s *ServiceAImpl) Calls_B(ctx context.Context, m int, n int, k int, probB int) (float64, error) {
+	println("Hello A")
 	var res float64
 	res += matmul(m, n, k, "a")
 

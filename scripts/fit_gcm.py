@@ -10,14 +10,28 @@ def parse_args():
   parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
   parser.add_argument('--topology', type=str, required=True, help="Path to topology json file")
   parser.add_argument('--out', type=str, required=True, help="Path and name of where to save the output")
+  parser.add_argument('--mechanism', type=str, required=True, help="Mechanism to use for Causal Model")
 
   return parser.parse_args()
+
+def drop_outliers_iqr(df):
+  # Compute Q1, Q3, and IQR for each column
+  Q1 = df.quantile(0.25)
+  Q3 = df.quantile(0.75)
+  IQR = Q3 - Q1
+
+  # Build a boolean mask that is True for rows to keep
+  mask = ~((df < (Q1 - 1.5 * IQR)) | (df > (Q3 + 1.5 * IQR))).any(axis=1)
+
+  return df[mask]
 
 def clean_data(fname):
   df = pd.read_csv(fname)
 
   # Drop trace id column
   df = df.drop(["trace_id"], axis=1)
+
+  #df = drop_outliers_iqr(df)
   
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
@@ -61,7 +75,7 @@ def parse_causal_graphs(fname):
 
   return graphs
 
-def fit_model(graph, data):
+def fit_model(graph, data, mechanism):
   causal_model = gcm.StructuralCausalModel(nx.DiGraph(graph))
   gcm.auto.assign_causal_mechanisms(causal_model, data)
   
@@ -70,8 +84,15 @@ def fit_model(graph, data):
     if len(predecessors) == 0:
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
-      # Use a linear regressor for other nodes 
-      causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
+      # Use a gaussian process regressor for other nodes
+      if mechanism == "gp":
+        causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_gaussian_process_regressor()))
+      # Use a random forest regressor for other nodes
+      elif mechanism == "rf":
+        causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_random_forest_regressor()))
+      # Use a linear regressor for other nodes
+      else:
+        causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
 
   # Fit causal model
   gcm.fit(causal_model, data)
@@ -128,7 +149,7 @@ def main():
     filtered_data = data[data[api_called] != 0]
 
     # Fit the graphical model to the data
-    causal_model = fit_model(graph, filtered_data)
+    causal_model = fit_model(graph, filtered_data, args.mechanism)
 
     # For now just look at noise for latency outcomes
     params = get_params(api_name, causal_model, filtered_data)
