@@ -17,6 +17,8 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
+var workload_mechanism_regen = flag.String("work_mech_reg", "mmul", "Mechanism to use for workload (mmul/sleep)")
+
 var Regen = cmdbuilder.SpecOption{
 	Name:        "regen",
 	Description: "Deploys each service from a topology file in a separate container with http and applies distributed tracing",
@@ -48,7 +50,7 @@ func makeRegenSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Topology has ", len(topo.Services), "services")
 
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicec")
+	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicec", *workload_mechanism_regen)
 	if err != nil {
 		return services, err
 	}
