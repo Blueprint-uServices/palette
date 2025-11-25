@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"flag"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
@@ -12,6 +13,8 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"log"
 )
+
+var workload_mechanism_pfa = flag.String("work_mech_pfa", "mmul", "Mechanism to use for workload (mmul/sleep)")
 
 var PFA = cmdbuilder.SpecOption{
 	Name:        "pfa",
@@ -39,7 +42,7 @@ func makePFASpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Topology has ", len(topo.Services), "services")
 
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicea")
+	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa)
 	if err != nil {
 		return services, err
 	}

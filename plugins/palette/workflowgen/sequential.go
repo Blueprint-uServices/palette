@@ -8,7 +8,12 @@ import (
 	{{if .Spec.HasOutcalls -}}
 	"math/rand"
 	{{end -}}
+	{{- if eq .WorkloadMechanism "mmul"}}
 	"github.com/blueprint-uservices/palette/runtime/mmul"
+	{{- end}}
+	{{- if eq .WorkloadMechanism "sleep"}}
+	"time"
+	{{- end}}
 )
 
 type {{.IfaceName}} interface {
@@ -34,8 +39,14 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{$receiver := .Name -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
-	{{range $_, $c := $f.Configs -}}
+	{{- range $_, $c := $f.Configs}}
+	{{- if eq $mechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
+	{{- else if eq $mechanism "sleep" }}
+	time.Sleep(time.Microsecond * time.Duration(int64({{$c.Time}})))
+	{{- else }}
+	panic("unknown workload mechanism: {{$mechanism}}")
+    {{- end }}
 	{{end -}}
 	{{range $i, $o := $f.Outcalls -}}
 	rand_num_{{$i}} := rand.Intn(100)
