@@ -1,0 +1,137 @@
+{
+    "services": [
+        {
+            "name": "unknown_service:servicec_proc",
+            "apis": [
+                {
+                    "name": "ServiceCServer_NoDep",
+                    "predecessors": [],
+                    "model": "normal",
+                    "mean": 52634.15901761349,
+                    "stderr": 2052.328867523135
+                }
+            ]
+        },
+        {
+            "name": "unknown_service:servicea_proc",
+            "apis": [
+                {
+                    "name": "ServiceAServer_Multiple_MuEx_Downstream",
+                    "predecessors": [
+                        {
+                            "name": "ServiceAServer_Multiple_MuEx_Downstream_called",
+                            "coeff": 0.0
+                        },
+                        {
+                            "name": "ServiceCServer_NoDep_latency",
+                            "coeff": 1.027196549235836
+                        },
+                        {
+                            "name": "ServiceDServer_NoDep_latency",
+                            "coeff": 1.0525384011901855
+                        },
+                        {
+                            "name": "ServiceBServer_NoDep_latency",
+                            "coeff": 1.0982048355956444
+                        }
+                    ],
+                    "model": "linear_reg",
+                    "intercept": 200859.85611024464,
+                    "err_mean": -1540.214607833442,
+                    "err_stddev": 4889.062766825661
+                },
+                {
+                    "name": "ServiceAServer_Single_Downstream",
+                    "predecessors": [
+                        {
+                            "name": "ServiceAServer_Single_Downstream_called",
+                            "coeff": 0.0
+                        },
+                        {
+                            "name": "ServiceBServer_NoDep_latency",
+                            "coeff": 0.3420317031565904
+                        }
+                    ],
+                    "model": "linear_reg",
+                    "intercept": 271513.6244517546,
+                    "err_mean": -47.73941488835599,
+                    "err_stddev": 3375.3942765476386
+                },
+                {
+                    "name": "ServiceAServer_Multiple_Conc_Downstream",
+                    "predecessors": [
+                        {
+                            "name": "ServiceAServer_Multiple_Conc_Downstream_called",
+                            "coeff": 0.0
+                        },
+                        {
+                            "name": "ServiceCServer_NoDep_latency",
+                            "coeff": 1.0240505486074918
+                        },
+                        {
+                            "name": "ServiceBServer_NoDep_latency",
+                            "coeff": 0.1134456022174905
+                        },
+                        {
+                            "name": "ServiceDServer_NoDep_latency",
+                            "coeff": -0.07251764005254197
+                        }
+                    ],
+                    "model": "linear_reg",
+                    "intercept": 197735.51535807154,
+                    "err_mean": 45638.146865047784,
+                    "err_stddev": 4761.601944014394
+                },
+                {
+                    "name": "ServiceAServer_Multiple_Serial_Downstream",
+                    "predecessors": [
+                        {
+                            "name": "ServiceAServer_Multiple_Serial_Downstream_called",
+                            "coeff": 0.0
+                        },
+                        {
+                            "name": "ServiceBServer_NoDep_latency",
+                            "coeff": 1.1342603986390947
+                        },
+                        {
+                            "name": "ServiceCServer_NoDep_latency",
+                            "coeff": 1.035942732586818
+                        },
+                        {
+                            "name": "ServiceDServer_NoDep_latency",
+                            "coeff": 1.06640820540941
+                        }
+                    ],
+                    "model": "linear_reg",
+                    "intercept": 188321.84649089567,
+                    "err_mean": -50.103964084398086,
+                    "err_stddev": 3139.65867084837
+                }
+            ]
+        },
+        {
+            "name": "unknown_service:serviced_proc",
+            "apis": [
+                {
+                    "name": "ServiceDServer_NoDep",
+                    "predecessors": [],
+                    "model": "normal",
+                    "mean": 27993.623589995095,
+                    "stderr": 2492.05201294354
+                }
+            ]
+        },
+        {
+            "name": "unknown_service:serviceb_proc",
+            "apis": [
+                {
+                    "name": "ServiceBServer_NoDep",
+                    "predecessors": [],
+                    "model": "normal",
+                    "mean": 102832.37326478149,
+                    "stderr": 2076.878417258356
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,805 @@
+{
+  "services": [
+    {
+      "name": "unknown_service:servicea_proc",
+      "apis": [
+        {
+          "name": "ServiceAServer_Multiple_MuEx_Downstream",
+          "id": "ServiceAServer_Multiple_MuEx_Downstream",
+          "calls": 1755,
+          "exec": 202.98724387464387,
+          "children": [
+            {
+              "probability": 16,
+              "service": "unknown_service:serviced_proc",
+              "api": "ServiceDServer_NoDep",
+              "id": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep"
+            },
+            {
+              "probability": 18,
+              "service": "unknown_service:serviceb_proc",
+              "api": "ServiceBServer_NoDep",
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep"
+            },
+            {
+              "probability": 16,
+              "service": "unknown_service:servicec_proc",
+              "api": "ServiceCServer_NoDep",
+              "id": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep"
+            }
+          ],
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 1755,
+              "transitions": [
+                {
+                  "destination": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 0.16011396011396012
+                },
+                {
+                  "destination": "leaf",
+                  "probability": 0.49914529914529915
+                },
+                {
+                  "destination": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 0.18062678062678061
+                },
+                {
+                  "destination": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep",
+                  "probability": 0.16011396011396012
+                }
+              ]
+            },
+            {
+              "id": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+              "isconcurrent": false,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 281,
+              "transitions": null
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 876,
+              "transitions": null
+            },
+            {
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+              "isconcurrent": false,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 317,
+              "transitions": null
+            },
+            {
+              "id": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep",
+              "isconcurrent": false,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 281,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceAServer_Multiple_MuEx_Downstream_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 16
+                },
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 18
+                },
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 16
+                },
+                {
+                  "link": "ServiceAServer_Multiple_MuEx_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_MuEx_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_MuEx_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_MuEx_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceAServer_Multiple_MuEx_Downstream_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": null
+            }
+          ]
+        },
+        {
+          "name": "ServiceAServer_Single_Downstream",
+          "id": "ServiceAServer_Single_Downstream",
+          "calls": 1774,
+          "exec": 203.09011837655018,
+          "children": [
+            {
+              "probability": 50,
+              "service": "unknown_service:serviceb_proc",
+              "api": "ServiceBServer_NoDep",
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep"
+            }
+          ],
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 1774,
+              "transitions": [
+                {
+                  "destination": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 0.5062006764374295
+                },
+                {
+                  "destination": "leaf",
+                  "probability": 0.49379932356257045
+                }
+              ]
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 876,
+              "transitions": null
+            },
+            {
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+              "isconcurrent": false,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 898,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceAServer_Single_Downstream_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 50
+                },
+                {
+                  "link": "ServiceAServer_Single_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Single_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceAServer_Single_Downstream_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": null
+            }
+          ]
+        },
+        {
+          "name": "ServiceAServer_Multiple_Serial_Downstream",
+          "id": "ServiceAServer_Multiple_Serial_Downstream",
+          "calls": 1792,
+          "exec": 204.12996484375,
+          "children": [
+            {
+              "probability": 48,
+              "service": "unknown_service:serviceb_proc",
+              "api": "ServiceBServer_NoDep",
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep"
+            },
+            {
+              "probability": 48,
+              "service": "unknown_service:servicec_proc",
+              "api": "ServiceCServer_NoDep",
+              "id": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep"
+            },
+            {
+              "probability": 48,
+              "service": "unknown_service:serviced_proc",
+              "api": "ServiceDServer_NoDep",
+              "id": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep"
+            }
+          ],
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 1792,
+              "transitions": [
+                {
+                  "destination": "leaf",
+                  "probability": 0.5122767857142857
+                },
+                {
+                  "destination": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 0.4877232142857143
+                }
+              ]
+            },
+            {
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+              "isconcurrent": false,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 874,
+              "transitions": [
+                {
+                  "destination": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep||s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 1
+                }
+              ]
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 918,
+              "transitions": null
+            },
+            {
+              "id": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep||s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+              "isconcurrent": true,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep",
+                  "probability": 1
+                },
+                {
+                  "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 1
+                }
+              ],
+              "count": 874,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceAServer_Multiple_Serial_Downstream_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 48
+                },
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 48
+                },
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 48
+                },
+                {
+                  "link": "ServiceAServer_Multiple_Serial_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Serial_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Serial_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Serial_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceAServer_Multiple_Serial_Downstream_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": null
+            }
+          ]
+        },
+        {
+          "name": "ServiceAServer_Multiple_Conc_Downstream",
+          "id": "ServiceAServer_Multiple_Conc_Downstream",
+          "calls": 1741,
+          "exec": 202.9313584147042,
+          "children": [
+            {
+              "probability": 50,
+              "service": "unknown_service:serviced_proc",
+              "api": "ServiceDServer_NoDep",
+              "id": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep"
+            },
+            {
+              "probability": 50,
+              "service": "unknown_service:servicec_proc",
+              "api": "ServiceCServer_NoDep",
+              "id": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep"
+            },
+            {
+              "probability": 50,
+              "service": "unknown_service:serviceb_proc",
+              "api": "ServiceBServer_NoDep",
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep"
+            }
+          ],
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 1741,
+              "transitions": [
+                {
+                  "destination": "leaf",
+                  "probability": 0.4956921309592188
+                },
+                {
+                  "destination": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep||s_unknown_service:servicec_proc_a_ServiceCServer_NoDep||s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 0.5043078690407812
+                }
+              ]
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 863,
+              "transitions": null
+            },
+            {
+              "id": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep||s_unknown_service:servicec_proc_a_ServiceCServer_NoDep||s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+              "isconcurrent": true,
+              "outcalls": [
+                {
+                  "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep",
+                  "probability": 0
+                },
+                {
+                  "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep",
+                  "probability": 0
+                },
+                {
+                  "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep",
+                  "probability": 0
+                }
+              ],
+              "count": 878,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceAServer_Multiple_Conc_Downstream_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 50
+                },
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 50
+                },
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+                  "is_probability": true,
+                  "probability": 50
+                },
+                {
+                  "link": "ServiceAServer_Multiple_Conc_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviced_proc_a_ServiceDServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Conc_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:servicec_proc_a_ServiceCServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Conc_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_called",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "s_unknown_service:serviceb_proc_a_ServiceBServer_NoDep_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceAServer_Multiple_Conc_Downstream_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceAServer_Multiple_Conc_Downstream_latency",
+              "service": "unknown_service:servicea_proc",
+              "causallinks": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown_service:serviced_proc",
+      "apis": [
+        {
+          "name": "ServiceDServer_NoDep",
+          "id": "ServiceDServer_NoDep",
+          "calls": 2033,
+          "exec": 27.280179045745204,
+          "children": null,
+          "pfa": [
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2033,
+              "transitions": null
+            },
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2033,
+              "transitions": [
+                {
+                  "destination": "leaf",
+                  "probability": 1
+                }
+              ]
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceDServer_NoDep_called",
+              "service": "unknown_service:serviced_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceDServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceDServer_NoDep_latency",
+              "service": "unknown_service:serviced_proc",
+              "causallinks": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown_service:serviceb_proc",
+      "apis": [
+        {
+          "name": "ServiceBServer_NoDep",
+          "id": "ServiceBServer_NoDep",
+          "calls": 2967,
+          "exec": 102.44349207954163,
+          "children": null,
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2967,
+              "transitions": [
+                {
+                  "destination": "leaf",
+                  "probability": 1
+                }
+              ]
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2967,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceBServer_NoDep_called",
+              "service": "unknown_service:serviceb_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceBServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceBServer_NoDep_latency",
+              "service": "unknown_service:serviceb_proc",
+              "causallinks": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown_service:servicec_proc",
+      "apis": [
+        {
+          "name": "ServiceCServer_NoDep",
+          "id": "ServiceCServer_NoDep",
+          "calls": 2033,
+          "exec": 52.08557894736842,
+          "children": null,
+          "pfa": [
+            {
+              "id": "start",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2033,
+              "transitions": [
+                {
+                  "destination": "leaf",
+                  "probability": 1
+                }
+              ]
+            },
+            {
+              "id": "leaf",
+              "isconcurrent": false,
+              "outcalls": null,
+              "count": 2033,
+              "transitions": null
+            }
+          ],
+          "gcm": [
+            {
+              "name": "ServiceCServer_NoDep_called",
+              "service": "unknown_service:servicec_proc",
+              "causallinks": [
+                {
+                  "link": "ServiceCServer_NoDep_latency",
+                  "is_probability": false,
+                  "probability": 0
+                }
+              ]
+            },
+            {
+              "name": "ServiceCServer_NoDep_latency",
+              "service": "unknown_service:servicec_proc",
+              "causallinks": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+
+    <html>
+    <head>
+        <title>Experiment Results Index</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                margin: 40px;
+            }
+            table {
+                width: 90%;
+                margin: auto;
+                border-collapse: collapse;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            }
+            th, td {
+                border: 1px solid #ddd;
+                padding: 12px 15px;
+                text-align: center;
+            }
+            th {
+                background-color: #f4f4f4;
+                color: #333;
+            }
+            tr:hover {
+                background-color: #f9f9f9;
+            }
+            h1 {
+                text-align: center;
+            }
+            a {
+                color: #007BFF;
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Experiment Results Summary</h1>
+        <table>
+            <tr>
+                <th>Experiment</th>
+                <th>Best Model</th>
+                <th>R²</th>
+                <th>Files</th>
+            </tr>
+            
+        <tr>
+            <td><b>traces_RunMultiple_Conc_Downstream</b></td>
+            <td>linear</td>
+            <td>0.4819</td>
+            <td><a href="traces_RunMultiple_Conc_Downstream/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunMultiple_Conc_Downstream/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunMultiple_Conc_Downstream/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunMultiple_Conc_Downstream/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunMultiple_Conc_Downstream/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>traces_RunMultiple_MuEx_Downstream</b></td>
+            <td>linear</td>
+            <td>0.9933</td>
+            <td><a href="traces_RunMultiple_MuEx_Downstream/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunMultiple_MuEx_Downstream/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunMultiple_MuEx_Downstream/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunMultiple_MuEx_Downstream/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunMultiple_MuEx_Downstream/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>traces_RunMultiple_Serial_Downstream</b></td>
+            <td>linear</td>
+            <td>0.5959</td>
+            <td><a href="traces_RunMultiple_Serial_Downstream/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunMultiple_Serial_Downstream/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunMultiple_Serial_Downstream/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunMultiple_Serial_Downstream/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunMultiple_Serial_Downstream/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        <tr>
+            <td><b>traces_RunSingle_Downstream</b></td>
+            <td>linear</td>
+            <td>0.4014</td>
+            <td><a href="traces_RunSingle_Downstream/pred_vs_actual.html" target="_blank">pred_vs_actual.html</a> | <a href="traces_RunSingle_Downstream/scatter_matrix_train.png" target="_blank" type="image/png">scatter_matrix_train.png</a> | <a href="traces_RunSingle_Downstream/scatter_matrix_test.png" target="_blank" type="image/png">scatter_matrix_test.png</a> | <a href="traces_RunSingle_Downstream/causal_graph.png" target="_blank" type="image/png">causal_graph.png</a> | <a href="traces_RunSingle_Downstream/latency_comparison.html" target="_blank">latency_comparison.html</a></td>
+        </tr>
+        
+        </table>
+    </body>
+    </html>
+    
