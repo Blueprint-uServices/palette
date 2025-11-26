@@ -162,7 +162,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- if eq $mechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
 	{{- else if eq $mechanism "sleep" }}
-	time.Sleep(time.Microsecond * time.Duration(int64({{$c.Time}})))
+	time.Sleep(time.Millisecond * time.Duration(int64({{$c.Time}})))
 	{{- else }}
 	panic("unknown workload mechanism: {{$mechanism}}")
     {{- end }}
