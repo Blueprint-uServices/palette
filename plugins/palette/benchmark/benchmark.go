@@ -15,24 +15,47 @@ import (
 
 const ITERATIONS = 10
 
-type Config struct {
+type Config interface{}
+
+type Benchmark interface {
+	FindMatchingConfigs(exec_time float64) []Config
+}
+
+type SleepConfig struct {
+	Time int64
+}
+
+type SleepBenchmark struct {
+}
+
+func NewSleepBenchmark() (*SleepBenchmark, error) {
+	return &SleepBenchmark{}, nil
+}
+
+func (b *SleepBenchmark) FindMatchingConfigs(exec_time float64) []Config {
+	return []Config{
+		SleepConfig{Time: int64(exec_time)},
+	}
+}
+
+type MMulConfig struct {
 	M int
 	N int
 	K int
 }
 
 type Value struct {
-	C        *Config
+	C        MMulConfig
 	ExecTime float64
 }
 
-type Benchmark struct {
+type MMulBenchmark struct {
 	Filename string
 	Values   []Value
 }
 
-func NewBenchmark(filename string) (*Benchmark, error) {
-	b := &Benchmark{Filename: filename}
+func NewMMulBenchmark(filename string) (*MMulBenchmark, error) {
+	b := &MMulBenchmark{Filename: filename}
 	err := b.load_bench()
 	slices.SortFunc(b.Values, func(v1, v2 Value) int {
 		return cmp.Compare(v1.ExecTime, v2.ExecTime)
@@ -40,8 +63,8 @@ func NewBenchmark(filename string) (*Benchmark, error) {
 	return b, err
 }
 
-func (b *Benchmark) FindMatchingConfigs(exec_time float64) []*Config {
-	var configs []*Config
+func (b *MMulBenchmark) FindMatchingConfigs(exec_time float64) []Config {
+	var configs []Config
 	target := exec_time
 	low_end := b.Values[0].ExecTime
 	// If you are lower than the low end then you will not find any config with a lower value
@@ -58,7 +81,7 @@ func (b *Benchmark) FindMatchingConfigs(exec_time float64) []*Config {
 	return configs
 }
 
-func (b *Benchmark) load_bench() error {
+func (b *MMulBenchmark) load_bench() error {
 	if _, err := os.Stat(b.Filename); err == nil {
 		return b.read_from_file(b.Filename)
 	} else {
@@ -67,13 +90,13 @@ func (b *Benchmark) load_bench() error {
 	}
 }
 
-func (b *Benchmark) generate_bench() {
+func (b *MMulBenchmark) generate_bench() {
 	values := []int{16, 32, 64, 128, 256, 512, 1024}
 
 	for _, m := range values {
 		for _, n := range values {
 			for _, k := range values {
-				config := &Config{M: m, N: n, K: k}
+				config := MMulConfig{M: m, N: n, K: k}
 				start := time.Now()
 				for i := 0; i < ITERATIONS; i = i + 1 {
 					mmul.MatrixMultiply(m, n, k)
@@ -90,7 +113,7 @@ func (b *Benchmark) generate_bench() {
 }
 
 // Assumes that the filename exists
-func (b *Benchmark) read_from_file(filename string) error {
+func (b *MMulBenchmark) read_from_file(filename string) error {
 	f, err := os.Open(filename)
 	if err != nil {
 		return err
@@ -120,14 +143,14 @@ func (b *Benchmark) read_from_file(filename string) error {
 		if err != nil {
 			return err
 		}
-		config := &Config{M: int(vals[0]), N: int(vals[1]), K: int(vals[2])}
+		config := MMulConfig{M: int(vals[0]), N: int(vals[1]), K: int(vals[2])}
 		v := Value{C: config, ExecTime: target}
 		b.Values = append(b.Values, v)
 	}
 	return nil
 }
 
-func (b *Benchmark) write_to_file(filename string) error {
+func (b *MMulBenchmark) write_to_file(filename string) error {
 	f, err := os.Create(filename)
 	if err != nil {
 		return err

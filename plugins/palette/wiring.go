@@ -42,6 +42,13 @@ func SetExecutionMode(mode string) error {
 	return nil
 }
 
+func validateWorkloadMechanism(mechanism string) error {
+	if mechanism != "mmul" && mechanism != "sleep" {
+		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep")
+	}
+	return nil
+}
+
 func cleanup(output_dir string) error {
 	// Cleanup artifacts from any previously existing runs
 	err := os.RemoveAll(output_dir)
@@ -55,7 +62,7 @@ func cleanup(output_dir string) error {
 	return nil
 }
 
-func getServiceSpecs(topo *topology.Topology, B *benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
+func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
 	msgsize := 64
 	resultsize := 64
 	all_services := make(map[string]*workflowgen.ServiceSpec)
@@ -116,19 +123,36 @@ func getServiceSpecs(topo *topology.Topology, B *benchmark.Benchmark) map[string
 	return all_services
 }
 
-func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
+func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
+
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
 
 	err := cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
-	slog.Info("Generating benchmark file if required")
-	B, err := benchmark.NewBenchmark("bmark.csv")
-	if err != nil {
-		return service_names, err
+
+	var B benchmark.Benchmark
+
+	if workload_mechanism == "mmul" {
+		slog.Info("Generating benchmark file if required")
+		B, err = benchmark.NewMMulBenchmark("bmark.csv")
+		if err != nil {
+			return service_names, err
+		}
+		slog.Info("MMulBenchmark file generation complete")
+
+	} else if workload_mechanism == "sleep" {
+		B, err = benchmark.NewSleepBenchmark()
+		if err != nil {
+			return service_names, err
+		}
 	}
-	slog.Info("Benchmark file generation complete")
+
 	all_services := getServiceSpecs(topo, B)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
@@ -140,7 +164,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, executionMode)
+		err := G.Generate(spec, info, executionMode, workload_mechanism)
 		if err != nil {
 			return service_names, err
 		}
@@ -174,29 +198,47 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	return service_names, nil
 }
 
-func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string) ([]string, error) {
+func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
+	
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+	
 	err := cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
-	slog.Info("Generating benchmark file if required")
-	B, err := benchmark.NewBenchmark("bmark.csv")
-	if err != nil {
-		return service_names, err
+
+	var B benchmark.Benchmark
+
+	if workload_mechanism == "mmul" {
+		slog.Info("Generating benchmark file if required")
+		B, err = benchmark.NewMMulBenchmark("bmark.csv")
+		if err != nil {
+			return service_names, err
+		}
+		slog.Info("MMulBenchmark file generation complete")
+
+	} else if workload_mechanism == "sleep" {
+		B, err = benchmark.NewSleepBenchmark()
+		if err != nil {
+			return service_names, err
+		}
 	}
-	slog.Info("Benchmark file generation complete")
+
 	G := workflowgen.NewGenerator(output_dir, pkgName)
 	all_services := getServiceSpecs(topo, B)
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		var err error
 		if executionMode == "concurrent" {
-			err = G.Generate(spec)
+			err = G.Generate(spec, workload_mechanism)
 		} else if executionMode == "sequential" {
-			err = G.GenerateSequential(spec)
+			err = G.GenerateSequential(spec, workload_mechanism)
 		} else if executionMode == "pfa" {
-			err = G.GeneratePFA(spec)
+			err = G.GeneratePFA(spec, workload_mechanism)
 		}
 		if err != nil {
 			return service_names, err

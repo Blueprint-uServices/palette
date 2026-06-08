@@ -28,7 +28,7 @@ type APIInfo struct {
 	Name       string
 	MsgSize    int64
 	ResultSize int64
-	Configs    []*benchmark.Config
+	Configs    []benchmark.Config
 	Outcalls   []Outcall
 	States     []topology.State
 	OutcallMap map[string]Outcall
@@ -47,18 +47,19 @@ func (s *ServiceSpec) NeedsRand() bool {
 	return s.HasOutcalls || s.HasTransitions
 }
 
-func (g *Generator) Generate(s *ServiceSpec) error {
+func (g *Generator) Generate(s *ServiceSpec, workload_mechanism string) error {
 	args := serviceArgs{}
 	args.Spec = *s
 	args.Name = strings.Title(s.Name)
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
+	args.WorkloadMechanism = workload_mechanism
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", concurrentOutcallServiceTemplate, args, filename)
 }
 
-func (g *Generator) GenerateSequential(s *ServiceSpec) error {
+func (g *Generator) GenerateSequential(s *ServiceSpec, workload_mechanism string) error {
 	args := serviceArgs{}
 	args.Spec = *s
 	args.Name = strings.Title(s.Name)
@@ -69,13 +70,14 @@ func (g *Generator) GenerateSequential(s *ServiceSpec) error {
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", sequentialOucallServiceTemplate, args, filename)
 }
 
-func (g *Generator) GeneratePFA(s *ServiceSpec) error {
+func (g *Generator) GeneratePFA(s *ServiceSpec, workload_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
+	sargs.WorkloadMechanism = workload_mechanism
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	args := fsmArgs{sargs}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenPFA", pfaOutcallServiceTemplate, &args, filename)
@@ -106,6 +108,7 @@ type serviceArgs struct {
 	Package           string
 	ConstructorString string
 	Spec              ServiceSpec
+	WorkloadMechanism string
 }
 
 var modTemplate = `module {{.Name}}
