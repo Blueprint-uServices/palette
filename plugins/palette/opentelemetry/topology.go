@@ -183,7 +183,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 			}
 
 			// Update transition from previous state to this new state
-			api_stats.FSM.UpdateStateCounts(prev_state, state_id)
+			api_stats.FSM.UpdateStateCounts(prev_state, state_id, pending_children)
 
 			// Reset pending children
 			pending_children = []string{oc_id}
@@ -199,7 +199,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		final_state.AddOutCalls(pending_children)
 		api_stats.FSM.AddNewState(final_state)
 	}
-	api_stats.FSM.UpdateStateCounts(prev_state, final_state_id)
+	api_stats.FSM.UpdateStateCounts(prev_state, final_state_id, pending_children)
 
 	api_stats.Execs = append(api_stats.Execs, float64(exec))
 }
