@@ -15,4 +15,5 @@ use (
 	./examples/hotrod/wiring
 	./plugins
 	./runtime
+	examples/apollo/wiring
 )
