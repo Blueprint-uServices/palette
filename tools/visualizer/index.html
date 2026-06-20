@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Topology Visualizer</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Cytoscape.js -->
+  <script src="https://unpkg.com/cytoscape@3.24.0/dist/cytoscape.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Topology Visualizer</h1>
+    <div class="controls">
+      <label class="file">Upload topology JSON
+        <input id="fileInput" type="file" accept="application/json" />
+      </label>
+      <label>Service
+        <select id="serviceSelect"></select>
+      </label>
+      <label>API
+        <select id="apiSelect"></select>
+      </label>
+      <label>View
+        <select id="viewSelect">
+          <option value="pfa">PFA (states)</option>
+          <option value="gcm">GCM (causal)</option>
+        </select>
+      </label>
+      <button id="renderBtn">Render</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="info">Load a topology JSON to begin.</section>
+    <div id="graph"></div>
+    <div id="vizTooltip" class="viz-tooltip" aria-hidden="true"></div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
+
+

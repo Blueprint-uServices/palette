@@ -1,0 +1,42 @@
+:root{
+  --bg: #ffffff;
+  --card: #f7f9fb;
+  --accent: #3dd6c6;
+  --muted: #556066;
+}
+html,body{height:100%;margin:0;font-family:Inter, Roboto, Arial, sans-serif;background:var(--bg);color:#0b1720}
+header{padding:12px 18px;display:flex;align-items:center;gap:18px}
+header h1{margin:0;font-weight:600;font-size:18px}
+.controls{display:flex;gap:10px;align-items:center}
+label{font-size:13px;color:var(--muted)}
+select,input[type=file]{margin-left:8px}
+button{background:var(--accent);border:none;color:#042023;padding:8px 12px;border-radius:6px;cursor:pointer}
+#info{padding:12px 18px;color:var(--muted)}
+#graph{height:calc(100vh - 90px);margin:12px;border-radius:8px;background:var(--card);box-shadow:0 6px 12px rgba(16,24,32,0.08);position:relative}
+
+.cy-node-label{font-size:12px;color:#0b1720}
+
+/* Tooltip for full node labels */
+.viz-tooltip{
+  position:absolute;
+  pointer-events:none;
+  background: #ffffff;
+  color: #0b1720;
+  border: 1px solid rgba(11,23,32,0.06);
+  box-shadow: 0 6px 18px rgba(16,24,32,0.08);
+  padding:6px 8px;
+  border-radius:6px;
+  font-size:13px;
+  display:none;
+  z-index:9999;
+  max-width: 420px;
+  word-break:break-word;
+}
+
+/* responsive */
+@media (max-width:700px){
+  .controls{flex-wrap:wrap}
+}
+
+
+
