@@ -1,0 +1,17 @@
+package main
+
+import (
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/palette/apollo/wiring/specs"
+)
+
+func main() {
+	name := "apollo"
+	cmdbuilder.MakeAndExecute(
+		name,
+		specs.Default,
+		specs.Process,
+		specs.GCM,
+		specs.PFA,
+	)
+}
