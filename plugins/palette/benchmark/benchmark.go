@@ -22,7 +22,7 @@ type Benchmark interface {
 }
 
 type SleepConfig struct {
-	Time int
+	Time int64
 }
 
 type SleepBenchmark struct {
@@ -34,7 +34,7 @@ func NewSleepBenchmark() (*SleepBenchmark, error) {
 
 func (b *SleepBenchmark) FindMatchingConfigs(exec_time float64) []Config {
 	return []Config{
-		SleepConfig{Time: int(exec_time)},
+		SleepConfig{Time: int64(exec_time)},
 	}
 }
 

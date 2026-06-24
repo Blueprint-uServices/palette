@@ -197,8 +197,6 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
     gcm.DoWorkMMul(sample_work)
     {{- else if eq $mechanism "sleep" }}
     gcm.DoWorkSleep(sample_work)
-    {{- else }}
-    panic("unknown workload mechanism: {{$mechanism}}")
     {{- end }}
 	res := make([]byte, {{$f.ResultSize}})
 	return res, nil

@@ -42,6 +42,13 @@ func SetExecutionMode(mode string) error {
 	return nil
 }
 
+func validateWorkloadMechanism(mechanism string) error {
+	if mechanism != "mmul" && mechanism != "sleep" {
+		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep")
+	}
+	return nil
+}
+
 func cleanup(output_dir string) error {
 	// Cleanup artifacts from any previously existing runs
 	err := os.RemoveAll(output_dir)
@@ -119,6 +126,11 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
 
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+
 	err := cleanup(output_dir)
 	if err != nil {
 		return service_names, err
@@ -188,6 +200,12 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 
 func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
+	
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+	
 	err := cleanup(output_dir)
 	if err != nil {
 		return service_names, err

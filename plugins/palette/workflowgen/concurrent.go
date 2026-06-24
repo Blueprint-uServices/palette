@@ -41,14 +41,12 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{$mechanism := .WorkloadMechanism -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
-	{{- range $_, $c := $f.Configs}}
+	{{range $_, $c := $f.Configs}}
 	{{- if eq $mechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
 	{{- else if eq $mechanism "sleep" }}
-	time.Sleep(time.Millisecond * time.Duration(int64({{$c.Time}})))
-	{{- else }}
-	panic("unknown workload mechanism: {{$mechanism}}")
-    {{- end }}
+	time.Sleep(time.Millisecond * time.Duration({{$c.Time}}))
+	{{- end }}
 	{{end -}}
 	{{$length := len $f.Outcalls}}
 	{{ if $length }}

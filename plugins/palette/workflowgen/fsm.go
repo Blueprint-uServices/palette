@@ -158,14 +158,12 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	// Do the work first
-    {{- range $_, $c := $f.Configs}}
+    {{range $_, $c := $f.Configs}}
 	{{- if eq $mechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
 	{{- else if eq $mechanism "sleep" }}
-	time.Sleep(time.Millisecond * time.Duration(int64({{$c.Time}})))
-	{{- else }}
-	panic("unknown workload mechanism: {{$mechanism}}")
-    {{- end }}
+	time.Sleep(time.Millisecond * time.Duration({{$c.Time}}))
+	{{- end }}
 	{{end -}}
 	// Now do the outcalls using the built PFA
 	return handler.{{$f.Name -}}_start(ctx, args)

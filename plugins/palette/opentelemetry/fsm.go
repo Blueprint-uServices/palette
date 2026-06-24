@@ -48,7 +48,7 @@ func newFSM() *FSM {
 	return fsm
 }
 
-func (f *FSM) UpdateStateCounts(src_state string, dst_state string) {
+func (f *FSM) UpdateStateCounts(src_state string, dst_state string, pending_children []string) {
 	src_stats := f.SStats[src_state]
 	dst_stats := f.SStats[dst_state]
 	dst_stats.Count += 1
@@ -56,6 +56,13 @@ func (f *FSM) UpdateStateCounts(src_state string, dst_state string) {
 		src_stats.TransitionCounts[dst_state] = 1
 	} else {
 		src_stats.TransitionCounts[dst_state] = v + 1
+	}
+
+	for _, child := range pending_children {
+		if _, exists := dst_stats.IndividualCounts[child]; !exists {
+			dst_stats.IndividualCounts[child] = 0
+		}
+		dst_stats.IndividualCounts[child]++
 	}
 }
 
