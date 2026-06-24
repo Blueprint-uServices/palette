@@ -1,6 +1,6 @@
 module github.com/blueprint-uservices/palette/apollo/workloadgen
 
-go 1.21.1
+go 1.25.0
 
 require github.com/blueprint-uservices/palette/apollo/workflow v0.0.0
 

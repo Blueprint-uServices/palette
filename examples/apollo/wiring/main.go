@@ -11,6 +11,8 @@ func main() {
 		name,
 		specs.Default,
 		specs.Process,
+		specs.Concurrent,
+		specs.Sequential,
 		specs.GCM,
 		specs.PFA,
 	)

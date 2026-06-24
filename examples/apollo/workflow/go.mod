@@ -1,5 +1,5 @@
 module github.com/blueprint-uservices/palette/apollo/workflow
 
-go 1.22.1
+go 1.25.0
 
 require gonum.org/v1/gonum v0.14.0 // indirect

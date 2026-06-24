@@ -1,16 +1,16 @@
 module github.com/blueprint-uservices/palette/apollo/wiring
 
-go 1.22.1
+go 1.25.0
 
 require (
-	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20250528164249-772aced0559e
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250528164249-772aced0559e
+	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260621220031-8ce9074a5ddc
+	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260621220031-8ce9074a5ddc
 	github.com/blueprint-uservices/palette/apollo/workflow v0.0.0
 	github.com/blueprint-uservices/palette/apollo/workloadgen v0.0.0
 )
 
 require (
-	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20250528164249-772aced0559e // indirect
+	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260621220031-8ce9074a5ddc // indirect
 	github.com/go-logr/logr v1.4.1 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/otiai10/copy v1.14.0 // indirect
@@ -23,12 +23,12 @@ require (
 	go.opentelemetry.io/otel/sdk v1.26.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.26.0 // indirect
 	go.opentelemetry.io/otel/trace v1.26.0 // indirect
-	golang.org/x/exp v0.0.0-20240416160154-fe59bbe5cc7f // indirect
-	golang.org/x/mod v0.17.0 // indirect
-	golang.org/x/sync v0.7.0 // indirect
-	golang.org/x/sys v0.19.0 // indirect
-	golang.org/x/tools v0.20.0 // indirect
-	gonum.org/v1/gonum v0.15.1 // indirect
+	golang.org/x/exp v0.0.0-20260611194520-c48552f49976 // indirect
+	golang.org/x/mod v0.37.0 // indirect
+	golang.org/x/sync v0.21.0 // indirect
+	golang.org/x/sys v0.46.0 // indirect
+	golang.org/x/tools v0.46.0 // indirect
+	gonum.org/v1/gonum v0.17.0 // indirect
 )
 
 replace github.com/blueprint-uservices/palette/apollo/workflow => ../workflow
