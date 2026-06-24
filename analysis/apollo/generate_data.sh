@@ -1,21 +1,10 @@
 #!/bin/bash
 
-RUN_A=0 #actual
-RUN_G=0 #gcm
-RUN_P=0 #pfa
-RUN_C=0 #do cleanup
+##### Configuration #####
 
-# Parse flags
-while getopts "agpc" opt; do
-  case "$opt" in
-    a) RUN_A=1 ;;
-    g) RUN_G=1 ;;
-    p) RUN_P=1 ;;
-    c) RUN_C=1 ;;
-  esac
-done
-
-# List of targets
+# List of targets (APIS) to run workload generator against.
+# The workload generator will be invoked with the flag corresponding
+# to the target name, e.g., for "RunSingle_Downstream", the flag will be "-RunSingle_Downstream".
 TARGETS=(
   "RunSingle_Downstream"
   "RunMultiple_MuEx_Downstream"
@@ -23,241 +12,182 @@ TARGETS=(
   "RunMultiple_Serial_Downstream"
 )
 
-DOCKER_DIR="docker"  # adjust if needed
+# Directory with tracing data. Traces of actual implementation are expected to be
+# present on the root of the path, while generated traces will be stored in subdirectories
+# named after the workflow type (gcm, pfa, concurrent, sequential).
+TRACE_DIR="../../../analysis/apollo/data/experiments/sleep_a200b100c50d25_p100_I/traces"
 
-# wlgen_proc path
-WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
-# Jaeger API endpoint
-JAEGER_API="http://localhost:12346/api/traces?service=unknown_service:servicea_proc&prettyPrint=true&limit=10000"
+DOCKER_DIR="docker"
 
-# Directory to save traces
-OUTPUT_DIR="../../../../analysis/apollo/data/traces/sleep_a200b100c50d25_p50_I"
+#### Jaeger Configuration ####
+ROOT_SERVICE="unknown_service:servicea_proc" # root service name for Jaeger API query
+JAEGER_API="http://localhost:12346/api/traces?service=${ROOT_SERVICE}&prettyPrint=true&limit=10000"
 
-# Throughput value
-TPUT=15
+#### Workload generator configuration ####
+WLGEN_PROC="./wlgen/wlgen_proc/wlgen_proc/wlgen_proc" ## Workload generator executable path
+TPUT=15 # Throughput value for workload generator
+
+#########################
+
+
+RUN_A=0 #actual
+RUN_C=0 #concurrent only
+RUN_S=0 #sequential only
+RUN_G=0 #gcm
+RUN_P=0 #pfa
+RUN_R=0 #do cleanup
+
+# Parse flags
+while getopts "agpcsr" opt; do
+  case "$opt" in
+    a) RUN_A=1 ;;
+    g) RUN_G=1 ;;
+    p) RUN_P=1 ;;
+    r) RUN_R=1 ;;
+    c) RUN_C=1 ;;
+    s) RUN_S=1 ;;
+  esac
+done
 
 cd ../../examples/apollo/wiring
 
-if [ "$RUN_C" -eq 1 ]; then
+if [ "$RUN_R" -eq 1 ]; then
 
-echo "PWD = $(pwd)"
-ls -a
+  echo "PWD = $(pwd)"
+  ls -a
 
-#ADJUSTED_OUTPUT_DIR="${OUTPUT_DIR#../}"
-#
-#rm -rf "$ADJUSTED_OUTPUT_DIR"
-#mkdir -p "$ADJUSTED_OUTPUT_DIR"
-
-rm -rf build
-rm -rf gcm-build
-rm -rf process-build
-rm -rf causal_data.csv
-rm -rf causal_info.json
-rm -rf output.csv
-rm -rf topology.json
-rm -rf pfa-build
-rm -rf workflow
-rm -rf workloadgen
-rm -rf bmark.csv
+  rm -rf build
+  rm -rf gcm-build
+  rm -rf conc-build
+  rm -rf seq-build
+  rm -rf process-build
+  rm -rf causal_data.csv
+  rm -rf causal_info.json
+  rm -rf output.csv
+  rm -rf topology.json
+  rm -rf pfa-build
+  rm -rf workflow
+  rm -rf workloadgen
+  rm -rf bmark.csv
 
 fi
 
 echo "Press Enter to start..."
 read  # waits for user to press Enter
 
-if [ "$RUN_A" -eq 1 ]; then
+run_target_default() {
+    local target="$1"
 
-go run main.go -w default -o build
+    echo "Running workload generator for $target..."
+    "$WLGEN_PROC" -tput "$TPUT" -target "$target"
+}
 
-cd build
+run_target_servicea() {
+    local target="$1"
 
-cd docker
+    FLAG_NAME=$(echo "$target" | sed 's/^Run/ServiceAServer_/')
+    ls -l
+    echo "Running workload generator for $target..."
+    "$WLGEN_PROC" -tput "$TPUT" -"${FLAG_NAME}" 100
+}
 
-cp ../.local.env .env
+run_workflow() {
+    local build_dir="$1"
+    local trace_dir="../$2"
+    local runner="$3"
+    shift 3
 
-docker compose build
+    go run main.go "$@"
 
-docker compose up -d
+    cd "$build_dir" || exit 1
 
-cd ..
-
-set -a
-
-. ./.local.env
-
-for TARGET in "${TARGETS[@]}"; do
-    echo "=============================="
-    echo "Running target: $TARGET"
-
-    # Step 1: cd into Docker directory and restart Jaeger container using Docker Compose
-    echo "Restarting Jaeger container using Docker Compose..."
-    pushd "$DOCKER_DIR" > /dev/null
+    cd docker || exit 1
     cp ../.local.env .env
-    docker-compose restart jaeger_ctr
-    popd > /dev/null
+    docker compose build
+    docker compose up -d
 
-    # Step 2: wait 10 seconds for Jaeger to be ready
-    echo "Waiting 10 seconds for Jaeger to be ready..."
-    sleep 10
+    cd ..
+    set -a
+    . ./.local.env
 
-    # Step 3: run wlgen_proc
-    echo "Running workload generator for $TARGET..."
-    $WLGEN_PROC -tput $TPUT -target "$TARGET"
+    mkdir -p "$trace_dir"
 
-    # Step 4: download traces from Jaeger
-    OUTPUT_FILE="${OUTPUT_DIR}/traces_${TARGET}.json"
-    echo "Downloading traces to $OUTPUT_FILE..."
-    curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
+    for TARGET in "${TARGETS[@]}"; do
+        echo "=============================="
+        echo "Running target: $TARGET"
 
-    echo "Finished target: $TARGET"
-    echo "=============================="
-    echo
-done
+        pushd "$DOCKER_DIR" >/dev/null
+        cp ../.local.env .env
+        docker compose restart jaeger_ctr
+        popd >/dev/null
 
-cd docker
+        sleep 10
 
-docker compose stop
-docker compose rm -f
+        "$runner" "$TARGET"
 
-cd ../../
+        OUTPUT_FILE="${trace_dir}/traces_${TARGET}.json"
 
+        echo ${OUTPUT_FILE}
+
+        curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
+
+        echo "Finished target: $TARGET"
+        echo "=============================="
+        echo
+    done
+
+    cd docker || exit 1
+    docker compose stop
+    docker compose rm -f
+
+    cd ../..
+}
+
+if { [ "${RUN_G:-0}" -eq 1 ] || \
+     [ "${RUN_C:-0}" -eq 1 ] || \
+     [ "${RUN_S:-0}" -eq 1 ] || \
+     [ "${RUN_P:-0}" -eq 1 ]; } && \
+     [ "${RUN_R:-0}" -eq 1 ]; then
+
+    go run main.go -w process -o process-build -trace_dir "${TRACE_DIR}/actual"
 fi
 
-if { [ "$RUN_G" -eq 1 ] || [ "$RUN_P" -eq 1 ]; } && [ "$RUN_C" -eq 1 ]; then
-    go run main.go -w process -o process-build -trace_dir "${OUTPUT_DIR#../}"
+if [ "$RUN_A" -eq 1 ]; then
+    run_workflow \
+        build \
+        "$TRACE_DIR" \
+        run_target_default \
+        -w default -o build
 fi
-
-# GCM Workflow
 
 if [ "$RUN_G" -eq 1 ]; then
-
-echo "PWD = $(pwd)"
-ls -a
-
-go run main.go -w process -o process-build -trace_dir "${OUTPUT_DIR#../}"
-
-go run main.go -w gcm -o gcm-build -work_mech sleep
-
-cd ./gcm-build
-
-cd ./docker
-
-cp ../.local.env .env
-
-docker compose build
-
-docker compose up -d
-
-cd ..
-
-set -a
-
-. ./.local.env
-
-GCM_DIR="$OUTPUT_DIR/gcm"
-mkdir -p "$GCM_DIR"
-
-for TARGET in "${TARGETS[@]}"; do
-    echo "=============================="
-    echo "Running target: $TARGET"
-
-    # Step 1: cd into Docker directory and restart Jaeger container using Docker Compose
-    echo "Restarting Jaeger container using Docker Compose..."
-    pushd "$DOCKER_DIR" > /dev/null
-    cp ../.local.env .env
-    docker-compose restart jaeger_ctr
-    popd > /dev/null
-
-    # Step 2: wait 10 seconds for Jaeger to be ready
-    echo "Waiting 10 seconds for Jaeger to be ready..."
-    sleep 10
-
-    FLAG_NAME=$(echo "$TARGET" | sed 's/^Run/ServiceAServer_/')
-
-    # Step 3: run wlgen_proc
-    echo "Running workload generator for $TARGET..."
-    $WLGEN_PROC -tput $TPUT -"${FLAG_NAME}" 100
-
-    # Step 4: download traces from Jaeger
-    OUTPUT_FILE="${GCM_DIR}/traces_${TARGET}.json"
-    echo "Downloading traces to $OUTPUT_FILE..."
-    curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
-
-    echo "Finished target: $TARGET"
-    echo "=============================="
-    echo
-done
-
-cd docker
-
-docker compose stop
-docker compose rm -f
-
-cd ../../
-
+    run_workflow \
+        gcm-build \
+        "$TRACE_DIR/gcm" \
+        run_target_servicea \
+        -w gcm -o gcm-build -work_mech sleep
 fi
 
-# PFA Workflow
 if [ "$RUN_P" -eq 1 ]; then
+    run_workflow \
+        pfa-build \
+        "$TRACE_DIR/pfa" \
+        run_target_servicea \
+        -w pfa -o pfa-build -work_mech_pfa sleep
+fi
 
-echo "PWD = $(pwd)"
-ls -a
+if [ "$RUN_C" -eq 1 ]; then
+    run_workflow \
+        conc-build \
+        "$TRACE_DIR/concurrent" \
+        run_target_servicea \
+        -w concurrent -o conc-build -work_mech_conc sleep
+fi
 
-go run main.go -w pfa -o pfa-build -work_mech_pfa sleep
-
-cd ./pfa-build
-
-cd ./docker
-
-cp ../.local.env .env
-
-docker compose build
-
-docker compose up -d
-
-cd ..
-
-set -a
-
-. ./.local.env
-
-PFA_DIR="$OUTPUT_DIR/pfa"
-mkdir -p "$PFA_DIR"
-
-for TARGET in "${TARGETS[@]}"; do
-    echo "=============================="
-    echo "Running target: $TARGET"
-
-    # Step 1: cd into Docker directory and restart Jaeger container using Docker Compose
-    echo "Restarting Jaeger container using Docker Compose..."
-    pushd "$DOCKER_DIR" > /dev/null
-    cp ../.local.env .env
-    docker-compose restart jaeger_ctr
-    popd > /dev/null
-
-    # Step 2: wait 10 seconds for Jaeger to be ready
-    echo "Waiting 10 seconds for Jaeger to be ready..."
-    sleep 10
-
-    FLAG_NAME=$(echo "$TARGET" | sed 's/^Run/ServiceAServer_/')
-
-    # Step 3: run wlgen_proc
-    echo "Running workload generator for $TARGET..."
-    $WLGEN_PROC -tput $TPUT -"${FLAG_NAME}" 100
-
-    # Step 4: download traces from Jaeger
-    OUTPUT_FILE="${PFA_DIR}/traces_${TARGET}.json"
-    echo "Downloading traces to $OUTPUT_FILE..."
-    curl -s "$JAEGER_API" -o "$OUTPUT_FILE"
-
-    echo "Finished target: $TARGET"
-    echo "=============================="
-    echo
-done
-
-cd docker
-
-docker compose stop
-docker compose rm -f
-
+if [ "$RUN_S" -eq 1 ]; then
+    run_workflow \
+        seq-build \
+        "$TRACE_DIR/sequential" \
+        run_target_servicea \
+        -w sequential -o seq-build -work_mech_seq sleep
 fi
