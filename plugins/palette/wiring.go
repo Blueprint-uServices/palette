@@ -198,14 +198,91 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	return service_names, nil
 }
 
-func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
+// CreateCompositeWorkflow generates a workflow specification for a given topology and GCM information,
+// implementing services as PFAs with GCM-based work prediction
+func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
-	
+
 	// Validate workload mechanism early
 	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
 		return service_names, err
 	}
-	
+
+	err := cleanup(output_dir)
+	if err != nil {
+		return service_names, err
+	}
+
+	var B benchmark.Benchmark
+
+	if workload_mechanism == "mmul" {
+		slog.Info("Generating benchmark file if required")
+		B, err = benchmark.NewMMulBenchmark("bmark.csv")
+		if err != nil {
+			return service_names, err
+		}
+		slog.Info("MMulBenchmark file generation complete")
+
+	} else if workload_mechanism == "sleep" {
+		B, err = benchmark.NewSleepBenchmark()
+		if err != nil {
+			return service_names, err
+		}
+	}
+
+	all_services := getServiceSpecs(topo, B)
+	info_map := make(map[string]*topology.GCMServiceInfo)
+	for _, s := range gcmInfo.Services {
+		service_name := getSanitizedServiceName(s.Name)
+		info_map[service_name] = &s
+	}
+	G := workflowgen.NewCompositeGenerator(output_dir, pkgName)
+
+	for name, spec := range all_services {
+		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
+		info := info_map[name]
+		err := G.Generate(spec, info, workload_mechanism)
+		if err != nil {
+			return service_names, err
+		}
+	}
+
+	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	workload_service = getSanitizedServiceName(workload_service)
+
+	slog.Info(fmt.Sprintf("Generating workload specification for %s", workload_service))
+	wlservices, err := CreateWorkload(spec, all_services[workload_service], "workloadgen", "workloadgen")
+	if err != nil {
+		return service_names, err
+	}
+	service_names = append(service_names, wlservices...)
+	for name, service_spec := range all_services {
+		slog.Info(fmt.Sprintf("Instantiating workflow service %s", name))
+		serviceType := workflowgen.ServiceIfaceName(name)
+		var args []string
+		for d := range service_spec.Dependencies {
+			args = append(args, d)
+		}
+		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, output_dir, args...)
+		service_names = append(service_names, updated_name)
+		gcm.Instrument(spec, name)
+
+	}
+	return service_names, nil
+}
+
+func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
+	var service_names []string
+
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+
 	err := cleanup(output_dir)
 	if err != nil {
 		return service_names, err
