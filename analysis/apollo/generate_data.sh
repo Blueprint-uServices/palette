@@ -35,10 +35,11 @@ RUN_C=0 #concurrent only
 RUN_S=0 #sequential only
 RUN_G=0 #gcm
 RUN_P=0 #pfa
+RUN_V=0 #pfa + gcm
 RUN_R=0 #do cleanup
 
 # Parse flags
-while getopts "agpcsr" opt; do
+while getopts "agpcsrv" opt; do
   case "$opt" in
     a) RUN_A=1 ;;
     g) RUN_G=1 ;;
@@ -46,6 +47,7 @@ while getopts "agpcsr" opt; do
     r) RUN_R=1 ;;
     c) RUN_C=1 ;;
     s) RUN_S=1 ;;
+    v) RUN_V=1 ;;
   esac
 done
 
@@ -58,6 +60,7 @@ if [ "$RUN_R" -eq 1 ]; then
 
   rm -rf build
   rm -rf gcm-build
+  rm -rf composite
   rm -rf conc-build
   rm -rf seq-build
   rm -rf process-build
@@ -143,14 +146,6 @@ run_workflow() {
     cd ../..
 }
 
-if { [ "${RUN_G:-0}" -eq 1 ] || \
-     [ "${RUN_C:-0}" -eq 1 ] || \
-     [ "${RUN_S:-0}" -eq 1 ] || \
-     [ "${RUN_P:-0}" -eq 1 ]; } && \
-     [ "${RUN_R:-0}" -eq 1 ]; then
-
-    go run main.go -w process -o process-build -trace_dir "${TRACE_DIR}/actual"
-fi
 
 if [ "$RUN_A" -eq 1 ]; then
     run_workflow \
@@ -159,6 +154,17 @@ if [ "$RUN_A" -eq 1 ]; then
         run_target_default \
         -w default -o build
 fi
+
+if { [ "${RUN_G:-0}" -eq 1 ] || \
+     [ "${RUN_C:-0}" -eq 1 ] || \
+     [ "${RUN_S:-0}" -eq 1 ] || \
+     [ "${RUN_V:-0}" -eq 1 ] || \
+     [ "${RUN_P:-0}" -eq 1 ]; } && \
+     [ "${RUN_R:-0}" -eq 1 ]; then
+
+    go run main.go -w process -o process-build -trace_dir "${TRACE_DIR}/actual"
+fi
+
 
 if [ "$RUN_G" -eq 1 ]; then
     run_workflow \
@@ -190,4 +196,12 @@ if [ "$RUN_S" -eq 1 ]; then
         "$TRACE_DIR/sequential" \
         run_target_servicea \
         -w sequential -o seq-build -work_mech_seq sleep
+fi
+
+if [ "$RUN_V" -eq 1 ]; then
+    run_workflow \
+        composite \
+        "$TRACE_DIR/composite" \
+        run_target_servicea \
+        -w composite -o composite -work_mech_composite sleep
 fi

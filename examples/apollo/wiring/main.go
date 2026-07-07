@@ -15,5 +15,6 @@ func main() {
 		specs.Sequential,
 		specs.GCM,
 		specs.PFA,
+		specs.Composite,
 	)
 }
