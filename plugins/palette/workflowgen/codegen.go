@@ -66,6 +66,7 @@ func (g *Generator) GenerateSequential(s *ServiceSpec, workload_mechanism string
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
+	args.WorkloadMechanism = workload_mechanism
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", sequentialOucallServiceTemplate, args, filename)
 }

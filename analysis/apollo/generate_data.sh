@@ -15,7 +15,7 @@ TARGETS=(
 # Directory with tracing data. Traces of actual implementation are expected to be
 # present on the root of the path, while generated traces will be stored in subdirectories
 # named after the workflow type (gcm, pfa, concurrent, sequential).
-TRACE_DIR="../../../analysis/apollo/data/experiments/sleep_a200b100c50d25_p100_I/traces"
+TRACE_DIR="../../../analysis/apollo/data/misc/sleep_a200b100c50d25_p100_D/traces"
 
 DOCKER_DIR="docker"
 
