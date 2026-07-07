@@ -198,6 +198,8 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	return service_names, nil
 }
 
+// CreateCompositeWorkflow generates a workflow specification for a given topology and GCM information,
+// implementing services as PFAs with GCM-based work prediction
 func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
 

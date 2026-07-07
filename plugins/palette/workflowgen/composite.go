@@ -11,6 +11,8 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
+// CompositeGenerator generates Go service implementations based on combination of PFAs and GCMs from specifications.
+// It uses Go templates to create service code with different execution modes.
 type CompositeGenerator struct {
 	Generator
 }
@@ -19,6 +21,9 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 	return &CompositeGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
+// Generate generates a service implementation combining Probabilistic Finite Automate and Graphical Causal Model pattern.
+// APIs are structured as state machines where each state can have probabilistic transitions.
+// Causal models are utilised to sample the work performed by each state.
 func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
@@ -36,16 +41,19 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
+// CompositeArgs wraps serviceArgs with additional specific template context for composite workflowgen pattern.
 type compositeArgs struct {
 	serviceGCMArgs
 }
 
+// StateBernoulliInfo represents the information needed to generate Bernoulli samplers for each state and its outcalls.
 type stateBernoulliInfo struct {
 	StateFuncName string
 	Index         int
 	Probability   int
 }
 
+// StateFuncMap holds the mapping from state IDs to generated function names for a given API.
 func (f *compositeArgs) stateFuncMap(apiName string) map[string]string {
 	info := f.Spec.APIConfigs[apiName]
 	stateLocalFunMap := make(map[string]string)
@@ -59,6 +67,7 @@ func (f *compositeArgs) stateFuncMap(apiName string) map[string]string {
 	return stateLocalFunMap
 }
 
+// StateBernoullis generates a list of stateBernoulliInfo for all states and their outcalls across all APIs in the service specification.
 func (f *compositeArgs) StateBernoullis() []stateBernoulliInfo {
 	var result []stateBernoulliInfo
 	for _, apiName := range f.sortedAPINames() {
@@ -89,6 +98,9 @@ func (f *compositeArgs) sortedAPINames() []string {
 	return names
 }
 
+// GenerateStates generates Go code for all states in a PFA state machine for a given API.
+// Each state becomes a separate function with outcalls and transitions.
+// The function uses bernoulli samplers for probabilistic outcalls and random number generation for transition probabilities.
 func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 	var stateStrs []string
 	info := f.Spec.APIConfigs[apiName]
@@ -134,6 +146,7 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 	return strings.Join(stateStrs, "\n"), nil
 }
 
+// GenerateGCMExecution generates the Go code for executing outcalls in a state function based on whether the state is concurrent or sequential.
 func (s *stateArgs) GenerateGCMExecution() (string, error) {
 	var templateName string
 	if s.IsConcurrent {
