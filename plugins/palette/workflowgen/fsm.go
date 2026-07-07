@@ -9,6 +9,8 @@ import (
 	"text/template"
 )
 
+// executeTemplateToString executes a Go template with the given arguments and returns the result as a string.
+// Used for generating code snippets that will be embedded into larger code generation templates.
 func executeTemplateToString(template_name string, full_template string, args any) (string, error) {
 	tmpl, err := template.New(template_name).Parse(full_template)
 	if err != nil {
@@ -22,16 +24,25 @@ func executeTemplateToString(template_name string, full_template string, args an
 	return buf.String(), nil
 }
 
+// transitionInfo contains information about a state transition for template generation.
+// It includes cutoff values used for random selection of transitions.
 type transitionInfo struct {
-	Name       string
+	// Name of the function implementing the next state
+	Name string
+	// Lower bound (inclusive) of the random value range for this transition
 	PrevCutoff int64
-	Cutoff     int64
+	// Upper bound (exclusive) of the random value range for this transition
+	Cutoff int64
 }
 
+// fsmArgs wraps serviceArgs with additional FSM-specific template context.
 type fsmArgs struct {
 	serviceArgs
 }
 
+// GenerateStates generates Go code for all states in a PFA state machine for a given API.
+// Each state becomes a separate function with outcalls and transitions.
+// The function uses random number generation to select which outcalls and transitions occur.
 func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 	var all_state_str string
 	state_strs := []string{}
@@ -87,17 +98,30 @@ func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 	return all_state_str, nil
 }
 
+// stateArgs contains template arguments for generating a single PFA state function.
+// Each state can have outcalls and transitions to other states.
 type stateArgs struct {
-	Receiver       string
-	Name           string
-	ID             string
-	IsConcurrent   bool
-	Outcalls       []Outcall
-	ResultSize     int64
-	Transitions    []transitionInfo
+	// Service struct name (for method receiver)
+	Receiver string
+	// Function name for this state
+	Name string
+	// State identifier from the topology
+	ID string
+	// Indicates if outcalls should run concurrently
+	IsConcurrent bool
+	// All possible outcalls from this state
+	Outcalls []Outcall
+	// Size of the response in bytes
+	ResultSize int64
+	// All possible state transitions
+	Transitions []transitionInfo
+	// Indicates if this state has any transitions
 	HasTransitions bool
 }
 
+// GenerateExecution generates Go code for executing outcalls from a state.
+// For concurrent states, it uses goroutines and WaitGroup.
+// For sequential states, it executes outcalls one after another.
 func (s *stateArgs) GenerateExecution() (string, error) {
 	var template_name string
 	if s.IsConcurrent {
@@ -108,6 +132,9 @@ func (s *stateArgs) GenerateExecution() (string, error) {
 	return executeTemplateToString("state_exec_template", template_name, s)
 }
 
+// GenerateTransitions generates Go code for state transitions in a PFA state machine.
+// When a state has multiple transitions, a random number is used to select which transition to take.
+// The cutoff values in transitionInfo are used for this random selection.
 func (s *stateArgs) GenerateTransitions() (string, error) {
 	return executeTemplateToString("state_transition_template", pfaTransitionTemplate, s)
 }
