@@ -10,6 +10,10 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/golang"
 )
 
+// Instrument wraps a service with GCM baggage propagation wrappers.
+// It adds client-side wrappers that propagate baggage downstream and server-side wrappers
+// that receive and inject baggage into the context, enabling causal latency prediction.
+// The service must already be a pointer-based service for wrappers to be applied.
 func Instrument(spec wiring.WiringSpec, serviceName string) {
 	clientWrapper := serviceName + ".client.palette.gcm"
 	serverWrapper := serviceName + ".server.palette.gcm"

@@ -20,20 +20,29 @@ import (
 	"golang.org/x/exp/slog"
 )
 
+// getSanitizedServiceName removes unwanted suffixes from service names extracted from traces.
+// It cleans up process names (e.g., "service_proc" -> "service") and OpenTelemetry identifiers.
 func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "_proc", "")
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	return s
 }
 
+// getAPINameFromCausalNode extracts the API name from a causal node identifier.
+// Causal node names follow the pattern "ServerServiceName_APIName", so this extracts the API name.
 func getAPINameFromCausalNode(s string) string {
 	s = strings.ReplaceAll(s, "Server", "")
 	s = strings.Split(s, "_")[1]
 	return s
 }
 
+// executionMode controls how services execute their APIs with outcalls.
+// Supported modes: "concurrent" (parallel outcalls), "sequential" (serial outcalls), "pfa" (probabilistic finite automata)
 var executionMode string = "concurrent"
 
+// SetExecutionMode sets the global execution mode for service API implementations.
+// Must be called before code generation.
+// mode must be one of: "concurrent", "sequential", or "pfa"
 func SetExecutionMode(mode string) error {
 	if mode != "concurrent" && mode != "sequential" && mode != "pfa" {
 		return errors.New("Unknown execution mode " + mode)
@@ -42,6 +51,8 @@ func SetExecutionMode(mode string) error {
 	return nil
 }
 
+// validateWorkloadMechanism checks if a workload mechanism string is valid.
+// Valid mechanisms are "mmul" (matrix multiplication) and "sleep" (time-based delay).
 func validateWorkloadMechanism(mechanism string) error {
 	if mechanism != "mmul" && mechanism != "sleep" {
 		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep")
@@ -49,6 +60,8 @@ func validateWorkloadMechanism(mechanism string) error {
 	return nil
 }
 
+// cleanup removes any existing output directory and creates a fresh one.
+// This ensures a clean slate for code generation.
 func cleanup(output_dir string) error {
 	// Cleanup artifacts from any previously existing runs
 	err := os.RemoveAll(output_dir)
@@ -62,6 +75,9 @@ func cleanup(output_dir string) error {
 	return nil
 }
 
+// getServiceSpecs builds ServiceSpec objects for all services in the topology.
+// It parses the topology, builds API configurations, and matches execution times to benchmark configurations.
+// Returns a map of service names to their ServiceSpec objects.
 func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
 	msgsize := 64
 	resultsize := 64
@@ -123,6 +139,21 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 	return all_services
 }
 
+// CreateGCMWorkflow generates a complete microservice system with GCM-based latency prediction.
+// It:
+// 1. Creates service implementations with GCM causal model annotations
+// 2. Wraps services with causal baggage propagation
+// 3. Generates workload clients
+// Parameters:
+// - spec: Blueprint wiring specification to populate
+// - topo: The system topology defining services and APIs
+// - gcmInfo: GCM model parameters for latency prediction
+// - output_dir: Directory for generated code
+// - pkgName: Package name for generated code
+// - module_name: Go module name
+// - workload_service: The service to generate workload for
+// - workload_mechanism: "mmul" or "sleep" for work generation
+// Returns a list of generated service names and any error.
 func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
 
@@ -198,6 +229,20 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	return service_names, nil
 }
 
+// CreateWorkflow generates a complete microservice system using PFA or concurrent/sequential execution.
+// It:
+// 1. Creates service implementations based on the execution mode (PFA/concurrent/sequential)
+// 2. Generates workload clients
+// 3. Wires services together with their dependencies
+// Parameters:
+// - spec: Blueprint wiring specification to populate
+// - topo: The system topology defining services and APIs
+// - output_dir: Directory for generated code
+// - pkgName: Package name for generated code
+// - module_name: Go module name
+// - workload_service: The service to generate workload for
+// - workload_mechanism: "mmul" or "sleep" for work generation
+// Returns a list of generated service names and any error.
 func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
 	var service_names []string
 	
@@ -272,6 +317,14 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	return service_names, nil
 }
 
+// CreateWorkload generates a workload generator (client) process that calls service APIs.
+// It creates a separate Go process that acts as the frontend, invoking the main service workflow.
+// Parameters:
+// - spec: Blueprint wiring specification to populate
+// - service_spec: The specification of the service that will be called
+// - output_dir: Directory for generated workload code
+// - pkgName: Package name for generated workload code
+// Returns a list of generated process names and any error.
 func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpec, output_dir string, pkgName string) ([]string, error) {
 	var services []string
 	// Cleanup artifacts from any previously existing runs
@@ -305,6 +358,18 @@ func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpe
 	return services, nil
 }
 
+// addServiceToSpec adds a service to the Blueprint wiring specification.
+// It creates both a handler (service implementation) and a client interface,
+// and wires the service with its dependencies.
+// Parameters:
+// - spec: Blueprint wiring specification to populate
+// - dynSpec: The service specification containing configuration
+// - pkgName: Package name for generated code
+// - serviceName: Name of the service
+// - serviceType: Interface name for the service
+// - output_dir: Directory containing generated service code
+// - serviceArgs: Names of dependent services to inject
+// Returns the service name for reference.
 func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
 	handlerName := serviceName + ".handler"
 	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {
@@ -346,6 +411,13 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 	return serviceName
 }
 
+// addWorkloadToSpec adds a workload generator to the Blueprint wiring specification.
+// It creates a separate process that generates workload (API calls) to the main service.
+// Parameters:
+// - spec: Blueprint wiring specification to populate
+// - name: Name of the workload generator
+// - dependency: Name of the service that the workload will call
+// Returns the workload generator name.
 func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) string {
 
 	procName := name + ".proc"
@@ -390,22 +462,30 @@ func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) s
 	return wlgenName
 }
 
+// dynamicWlgen wraps a dynamicWorkloadGenerator to be used as a namespace handler.
+// It allows the workload generator to hook into the Blueprint compilation process.
 type dynamicWlgen struct {
 	*dynamicWorkloadGenerator
 }
 
+// Accepts determines whether this namespace handler should process a given node type.
+// It returns true if the node is a process matching the workload generator's process name.
 // Implements [wiring.NamespaceHandler]
 func (w *dynamicWlgen) Accepts(nodeType any) bool {
 	proc, isProcNode := nodeType.(*goproc.Process)
 	return isProcNode && proc.InstanceName == w.ProcName
 }
 
+// AddEdge is called when the namespace handler encounters an edge in the IR graph.
+// For the workload generator, edges are ignored as they don't affect its functionality.
 // Implements [wiring.NamespaceHandler]
 func (w *dynamicWlgen) AddEdge(name string, edge ir.IRNode) error {
 	// Ignore
 	return nil
 }
 
+// AddNode processes an IR node in the namespace.
+// It extracts the process node representing the workload generator.
 // Implements [wiring.NamespaceHandler]
 func (w *dynamicWlgen) AddNode(name string, node ir.IRNode) error {
 	proc, isProcNode := node.(*goproc.Process)
