@@ -23,7 +23,7 @@ var Sequential = cmdbuilder.SpecOption{
 }
 
 func makeSeqSpec(spec wiring.WiringSpec) ([]string, error) {
-	palette.SetExecutionMode("pfa")
+	palette.SetExecutionMode("sequential")
 	jaeger_collector := jaeger.Collector(spec, "jaeger")
 	var services []string
 	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {

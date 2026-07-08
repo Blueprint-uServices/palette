@@ -37,6 +37,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 }
 
 {{$receiver := .Name -}}
+{{$mechanism := .WorkloadMechanism -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	{{range $_, $c := $f.Configs}}
