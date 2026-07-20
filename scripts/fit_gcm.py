@@ -1,5 +1,6 @@
 import argparse
 import networkx as nx
+import numpy as np
 import pandas as pd
 import json
 import dowhy.gcm as gcm
@@ -78,13 +79,17 @@ class MaxPredictionModel(gcm.ml.PredictionModel):
   """
 
   def __init__(self, latency_col_idx):
-    self.latency_col_idx = latency_col_idx  # indices of latency columns within X
+    self.latency_col_idx = latency_col_idx
+    self.intercept_ = 0.0  # learned during fit()
 
   def fit(self, X, Y):
-    pass  # max has no learned parameters
+    row_max = X[:, self.latency_col_idx].max(axis=1, keepdims=True)
+    Y = Y.reshape(row_max.shape)
+    self.intercept_ = float(np.mean(Y - row_max))
 
   def predict(self, X):
-    return X[:, self.latency_col_idx].max(axis=1, keepdims=True)
+    row_max = X[:, self.latency_col_idx].max(axis=1, keepdims=True)
+    return row_max + self.intercept_
 
   def clone(self):
     return MaxPredictionModel(self.latency_col_idx)
@@ -139,8 +144,19 @@ def get_params(api, causal_model, data, is_concurrent):
         params["predecessors"].append({"name": parent, "coeff": 1.0})
       else:
         params["predecessors"].append({"name": parent, "coeff": 0.0})
-    params["intercept"] = 0.0  # no learned intercept; folded into err_mean below
+
+    params["intercept"] = mechanism.prediction_model.intercept_
+
+    predicted = mechanism.draw_samples(inputs)
+    residuals = actual - predicted
+    mu_err, sigma_err = stats.norm.fit(residuals)
+    params["err_mean"] = mu_err
+    params["err_stddev"] = sigma_err
+
+    return params
+
   else:
+    # linear_reg branch
     params["model"] = "linear_reg"
     coefs = mechanism.prediction_model.sklearn_model.coef_
     intercept = mechanism.prediction_model.sklearn_model.intercept_
@@ -148,13 +164,13 @@ def get_params(api, causal_model, data, is_concurrent):
       params["predecessors"].append({"name": parent, "coeff": coefs[i]})
     params["intercept"] = intercept
 
-  predicted = mechanism.draw_samples(inputs)
-  residuals = actual - predicted
-  mu_err, sigma_err = stats.norm.fit(residuals)
-  params["err_mean"] = mu_err
-  params["err_stddev"] = sigma_err
+    predicted = mechanism.draw_samples(inputs)
+    residuals = actual - predicted
+    mu_err, sigma_err = stats.norm.fit(residuals)
+    params["err_mean"] = mu_err
+    params["err_stddev"] = sigma_err
 
-  return params
+    return params
 
 def main():
   args = parse_args()
