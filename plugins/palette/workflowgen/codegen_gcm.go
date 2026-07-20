@@ -70,7 +70,7 @@ func (s *serviceGCMArgs) SamplerType(name string) (string, error) {
 	if v, ok := s.ApiInfos[name]; ok {
 		if v.Model == "normal" {
 			return "*gcm.NoiseSampler", nil
-		} else if v.Model == "linear_reg" {
+		} else if v.Model == "linear_reg" || v.Model == "concurrent_max" {
 			return "*gcm.CausalSampler", nil
 		}
 	}
@@ -85,12 +85,35 @@ type modelArgs struct {
 	Predecessors []topology.GCMPredecessorInfo
 }
 
-func (m *modelArgs) PredecessorString() (string, error) {
-	var predecessors []string
-	for _, p := range m.Predecessors {
-		predecessors = append(predecessors, fmt.Sprintf("%v * baggage.Get(\"%s\")", p.Coefficient, p.Name))
+func (m *modelArgs) PredecessorString(model string) (string, error) {
+
+	if model == "linear_reg" {
+		var predecessors []string
+		for _, p := range m.Predecessors {
+			predecessors = append(predecessors, fmt.Sprintf("%v * baggage.Get(\"%s\")", p.Coefficient, p.Name))
+		}
+		return strings.Join(predecessors, "+"), nil
+	} else if model == "concurrent_max" {
+		var predecessors []string
+
+		for _, p := range m.Predecessors {
+			predecessors = append(
+				predecessors,
+				fmt.Sprintf(
+					"%v * baggage.Get(\"%s\")",
+					p.Coefficient,
+					p.Name,
+				),
+			)
+		}
+
+		return fmt.Sprintf(
+			"max(%s)",
+			strings.Join(predecessors, ","),
+		), nil
+	} else {
+		return "", errors.New(fmt.Sprintf("Unknown model: %s", model))
 	}
-	return strings.Join(predecessors, "+"), nil
 }
 
 func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
@@ -109,6 +132,14 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Intercept = v.Intercept
 			margs.Predecessors = v.Predecessors
 			return executeTemplateToString("linearRegSampler", lreg_model_template, &margs)
+		} else if v.Model == "concurrent_max" {
+			margs := modelArgs{}
+			margs.Mean = v.ErrMean
+			margs.Name = name
+			margs.Std = v.ErrStddev
+			margs.Intercept = v.Intercept
+			margs.Predecessors = v.Predecessors
+			return executeTemplateToString("concurrentMaxSampler", concurrent_max_model_template, &margs)
 		}
 	}
 	return "", errors.New(fmt.Sprintf("Unknown api name: %s", name))
@@ -149,7 +180,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 	{{end}}
 	{{$A := . -}}
 	{{range $_, $f := .Spec.APIConfigs -}}
-	{{$A.GetSamplerString $f.Name}}
+	{{$A.GetSamplerString $f.Name $.Spec.HasConcurrentStates}}
 	handler.work_{{$f.Name}} = work_{{$f.Name}}
 	{{range $i, $o := $f.Outcalls -}}
 	bernoulli_{{$f.Name}}_{{$i}}, err := gcm.NewBernoulliSampler(ctx, {{$o.Probability}}.0 / 100.0)
@@ -219,7 +250,23 @@ var lreg_model_template = `
 	noise_std_{{.Name}} := {{.Std}}
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
-		val = {{.PredecessorString}}
+		val = {{.PredecessorString "linear_reg"}}
+		val += {{.Intercept}}
+		// Subtract the currently observed latency
+		return val - baggage.Get("exec")
+	}
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	if err != nil {
+		return nil, err
+	}
+`
+
+var concurrent_max_model_template = `
+	noise_mean_{{.Name}} := {{formatFloat .Mean}}
+	noise_std_{{.Name}} := {{formatFloat .Std}}
+	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
+		var val float64
+		val = {{.PredecessorString "concurrent_max"}}
 		val += {{.Intercept}}
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")

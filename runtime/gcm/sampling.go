@@ -35,6 +35,8 @@ func (n *NoiseSampler) Rand(ctx context.Context) float64 {
 	return n.Dist.Rand()
 }
 
+func (n *NoiseSampler) NoOp(ctx context.Context) float64 { return 0 }
+
 type CausalSampler struct {
 	CausalEqn func(baggage *CausalBaggage) float64
 	Noise     *NoiseSampler
@@ -53,5 +55,5 @@ func (c *CausalSampler) Rand(ctx context.Context) float64 {
 	if err != nil {
 		log.Fatal("Fatal error: failed to get baggage!")
 	}
-	return c.CausalEqn(baggage) + c.Noise.Rand(ctx)
+	return c.CausalEqn(baggage) + c.Noise.NoOp(ctx)
 }

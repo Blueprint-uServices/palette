@@ -18,10 +18,10 @@ def clean_data(fname):
 
   # Drop trace id column
   df = df.drop(["trace_id"], axis=1)
-  
+
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
-  
+
   # Add the columns indicating an api was called
   original_cols = df.columns
   for col in original_cols:
@@ -30,7 +30,7 @@ def clean_data(fname):
   # Rename other columns to latency
   rename_map = {col: f"{col}_latency" for col in original_cols}
   df.rename(columns=rename_map, inplace=True)
-  
+
   # Set cells with no value to 0 because graphical causal model
   # needs numerical data
   df.fillna(0, inplace=True)
@@ -40,8 +40,9 @@ def clean_data(fname):
 
 def parse_causal_graphs(fname):
   graphs = {}
+  concurrent_apis = set()
   with open(fname, 'r') as f:
-    data =  json.load(f)
+    data = json.load(f)
     services = data["services"]
     for service in services:
       for api in service["apis"]:
@@ -54,30 +55,64 @@ def parse_causal_graphs(fname):
               link_name = link_name[0] if len(link_name) == 1 else link_name[1]
               node_name = node["name"].split("_a_")
               node_name = node_name[0] if len(node_name) == 1 else node_name[1]
-              pair = (node_name, link_name)
-              pairs.append(pair)
+              pairs.append((node_name, link_name))
 
         graphs[api["id"]] = {"graph": pairs, "service": service["name"], "api": api["id"]}
 
-  return graphs
+        # Mark this API concurrent if any of its PFA states are concurrent
+        for state in api.get("pfa") or []:
+          if state.get("isconcurrent"):
+            concurrent_apis.add(api["id"])
+            break
 
-def fit_model(graph, data):
+  return graphs, concurrent_apis
+
+class MaxPredictionModel(gcm.ml.PredictionModel):
+  """Structural mechanism for concurrent PFA states: total latency is
+  dominated by the slowest child call, not a weighted sum of all children.
+  Only maxes over latency columns as the '_called' columns also among the
+  parents, carry no information for this computation (the top-level
+  API's own '_called' is constant within filtered training data, and
+  child '_called' flags are already reflected via the 0 latency sentinel
+  for uncalled children).
+  """
+
+  def __init__(self, latency_col_idx):
+    self.latency_col_idx = latency_col_idx  # indices of latency columns within X
+
+  def fit(self, X, Y):
+    pass  # max has no learned parameters
+
+  def predict(self, X):
+    return X[:, self.latency_col_idx].max(axis=1, keepdims=True)
+
+  def clone(self):
+    return MaxPredictionModel(self.latency_col_idx)
+
+def fit_model(graph, data, concurrent_apis):
   causal_model = gcm.StructuralCausalModel(nx.DiGraph(graph))
   gcm.auto.assign_causal_mechanisms(causal_model, data)
-  
+
   for node in causal_model.graph.nodes:
     predecessors = list(causal_model.graph.predecessors(node))
     if len(predecessors) == 0:
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
-      # Use a linear regressor for other nodes 
-      causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
+      is_concurrent_node = any(node == api + "_latency" for api in concurrent_apis)
+      if is_concurrent_node:
+        latency_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_latency")]
+        causal_model.set_causal_mechanism(
+          node, gcm.AdditiveNoiseModel(MaxPredictionModel(latency_col_idx))
+        )
+      else:
+        # Use a linear regressor for other nodes
+        causal_model.set_causal_mechanism(node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
 
   # Fit causal model
   gcm.fit(causal_model, data)
   return causal_model
 
-def get_params(api, causal_model, data):
+def get_params(api, causal_model, data, is_concurrent):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
@@ -87,29 +122,37 @@ def get_params(api, causal_model, data):
   actual = actual.reshape((actual.shape[0], 1))
 
   if len(parents) == 1:
-    # If it's a leaf service just get the normal distribution
     params["model"] = "normal"
     mu_model, sigma_model = stats.norm.fit(actual)
     params["mean"] = mu_model
     params["stderr"] = sigma_model
+    return params
+
+  if is_concurrent:
+    # Total latency for a concurrent state is dominated by the slowest child
+    # call, not a weighted sum. The mechanism (MaxPredictionModel) computes
+    # max() over latency parents only; '_called' parents get coeff 0, matching
+    # what a linear model learns for a column that carries no information here.
+    params["model"] = "concurrent_max"
+    for parent in parents:
+      if parent.endswith("_latency"):
+        params["predecessors"].append({"name": parent, "coeff": 1.0})
+      else:
+        params["predecessors"].append({"name": parent, "coeff": 0.0})
+    params["intercept"] = 0.0  # no learned intercept; folded into err_mean below
   else:
-    # If linear regression extract coefficients and intercept for each predecessor
     params["model"] = "linear_reg"
     coefs = mechanism.prediction_model.sklearn_model.coef_
-    intercept = mechanism.prediction_model.sklearn_model.intercept_ 
-    
+    intercept = mechanism.prediction_model.sklearn_model.intercept_
     for i, parent in enumerate(parents):
-      predecessor = {"name": parent, "coeff": coefs[i]}
-      params["predecessors"].append(predecessor)
+      params["predecessors"].append({"name": parent, "coeff": coefs[i]})
     params["intercept"] = intercept
 
-    # Extract residuals by getting samples conditioned on parents
-    predicted = mechanism.draw_samples(inputs)
-    residuals = actual - predicted
-    # Fit error to normal distribution
-    mu_err, sigma_err = stats.norm.fit(residuals)
-    params["err_mean"] = mu_err
-    params["err_stddev"] = sigma_err
+  predicted = mechanism.draw_samples(inputs)
+  residuals = actual - predicted
+  mu_err, sigma_err = stats.norm.fit(residuals)
+  params["err_mean"] = mu_err
+  params["err_stddev"] = sigma_err
 
   return params
 
@@ -119,7 +162,7 @@ def main():
   data = clean_data(args.causal_data)
 
   services_info = {}
-  graphs = parse_causal_graphs(args.topology)
+  graphs, concurrent_apis = parse_causal_graphs(args.topology)
   for _, val in graphs.items():
     graph = val["graph"]
     service_name = val["service"]
@@ -128,10 +171,11 @@ def main():
     filtered_data = data[data[api_called] != 0]
 
     # Fit the graphical model to the data
-    causal_model = fit_model(graph, filtered_data)
+    causal_model = fit_model(graph, filtered_data, concurrent_apis)
+    is_concurrent = api_name in concurrent_apis
 
     # For now just look at noise for latency outcomes
-    params = get_params(api_name, causal_model, filtered_data)
+    params = get_params(api_name, causal_model, filtered_data, is_concurrent)
 
     if service_name not in services_info:
       apis = {}
