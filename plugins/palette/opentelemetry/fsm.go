@@ -111,65 +111,132 @@ func (f *FSM) replace(tbr string, replacement string) {
 	}
 }
 
-func (f *FSM) EnforceHappenedBeforeRelationship() {
-	// Look at all pairs of states
-	for _, s1 := range f.States {
-		for _, s2 := range f.States {
-			if s1.ID == s2.ID {
-				continue
+// MergeDisjointSiblingStates unifies FSM states that represent the same
+// concurrent decision point but were split apart during trace parsing,
+// because topology.go's isConcurrent check only compares each span against
+// the one immediately before it (e.g. "B" and "C||D" may both appear
+// separately even though a real trace shows B, C, and D all overlapping).
+//
+// For any two states with disjoint outcall sets, if their union already
+// exists as a third state (e.g. "B||C||D"), this merges both into it.
+//
+// Note: this does not merge a state into a superset that already contains
+// it (e.g. "B" into "B||D") - that pattern is a strict subset relationship.
+func (f *FSM) MergeDisjointSiblingStates() {
+	for {
+		merged := false
+
+		ids := make([]string, 0, len(f.States))
+		for id := range f.States {
+			ids = append(ids, id)
+		}
+
+		for i := 0; i < len(ids) && !merged; i++ {
+			s1, s1Exists := f.States[ids[i]]
+			if !s1Exists {
+				continue // already merged away earlier in this pass
 			}
-			concurrent_id := get_concurrent_state_id(s1.ID, s2.ID)
-			if state, ok := f.States[concurrent_id]; ok {
-				// Merge the individual nodes with each other and big node
-				for outcall, _ := range s1.ChildrenOutcalls {
-					state.ChildrenOutcalls[outcall] = true
+			for j := 0; j < len(ids); j++ {
+				if i == j {
+					continue
 				}
-				for outcall, _ := range s2.ChildrenOutcalls {
-					state.ChildrenOutcalls[outcall] = true
+				s2, s2Exists := f.States[ids[j]]
+				if !s2Exists {
+					continue // already merged away earlier in this pass
+				}
+				if s1.ID == s2.ID {
+					continue
 				}
 
-				stats := f.SStats[concurrent_id]
-				s1_stats := f.SStats[s1.ID]
-				s2_stats := f.SStats[s2.ID]
-				stats.IndividualCounts[s1.ID] = stats.Count + s1_stats.Count
-				stats.IndividualCounts[s2.ID] = stats.Count + s2_stats.Count
+				concurrent_id := get_concurrent_state_id(s1.ID, s2.ID)
+
+				if concurrent_id == s1.ID || concurrent_id == s2.ID {
+					continue
+				}
+
+				target, targetExists := f.States[concurrent_id]
+				if !targetExists {
+					continue
+				}
+
+				s1_stats, s1StatsExist := f.SStats[s1.ID]
+				s2_stats, s2StatsExist := f.SStats[s2.ID]
+				target_stats, targetStatsExist := f.SStats[concurrent_id]
+				if !s1StatsExist || !s2StatsExist || !targetStatsExist ||
+					s1_stats == nil || s2_stats == nil || target_stats == nil {
+					continue
+				}
+
+				for outcall := range s1.ChildrenOutcalls {
+					target.ChildrenOutcalls[outcall] = true
+				}
+				for outcall := range s2.ChildrenOutcalls {
+					target.ChildrenOutcalls[outcall] = true
+				}
+
+				for outcall, count := range s1_stats.IndividualCounts {
+					target_stats.IndividualCounts[outcall] += count
+				}
+				for outcall, count := range s2_stats.IndividualCounts {
+					target_stats.IndividualCounts[outcall] += count
+				}
+
+				// transitions between s1 and s2 are internal to this merge
+				// track them to avoid double-counting.
 				var fix int64
 				for k, v := range s1_stats.TransitionCounts {
 					if k == s2.ID {
 						fix += v
+					} else if existing, exists := target_stats.TransitionCounts[k]; !exists {
+						target_stats.TransitionCounts[k] = v
 					} else {
-						if big_v, ok := stats.TransitionCounts[k]; !ok {
-							stats.TransitionCounts[k] = v
-						} else {
-							stats.TransitionCounts[k] = v + big_v
-						}
+						target_stats.TransitionCounts[k] = v + existing
 					}
 				}
 				for k, v := range s2_stats.TransitionCounts {
 					if k == s1.ID {
 						fix += v
+					} else if existing, exists := target_stats.TransitionCounts[k]; !exists {
+						target_stats.TransitionCounts[k] = v
 					} else {
-						if big_v, ok := stats.TransitionCounts[k]; !ok {
-							stats.TransitionCounts[k] = v
-						} else {
-							stats.TransitionCounts[k] = v + big_v
-						}
+						target_stats.TransitionCounts[k] = v + existing
 					}
 				}
-				stats.Count += s1_stats.Count + s2_stats.Count - fix
+				target_stats.Count += s1_stats.Count + s2_stats.Count - fix
 
 				delete(f.States, s1.ID)
 				delete(f.SStats, s1.ID)
 				delete(f.States, s2.ID)
 				delete(f.SStats, s2.ID)
-				f.replace(s1.ID, state.ID)
-				f.replace(s2.ID, state.ID)
+				f.replace(s1.ID, target.ID)
+				f.replace(s2.ID, target.ID)
+
+				merged = true
+				break
 			}
+		}
+
+		if !merged {
+			break
 		}
 	}
 }
 
 func get_concurrent_state_id(ids ...string) string {
-	slices.Sort[[]string](ids)
-	return strings.Join(ids, "||")
+	outcallSet := make(map[string]bool)
+	for _, id := range ids {
+		if id == "leaf" {
+			continue
+		}
+		for _, token := range strings.Split(id, "||") {
+			outcallSet[token] = true
+		}
+	}
+
+	outcalls := make([]string, 0, len(outcallSet))
+	for oc := range outcallSet {
+		outcalls = append(outcalls, oc)
+	}
+
+	return genStateID(outcalls)
 }
