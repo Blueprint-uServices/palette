@@ -124,102 +124,108 @@ func (f *FSM) replace(tbr string, replacement string) {
 // it (e.g. "B" into "B||D") - that pattern is a strict subset relationship.
 func (f *FSM) MergeDisjointSiblingStates() {
 	for {
-		merged := false
-
 		ids := make([]string, 0, len(f.States))
 		for id := range f.States {
 			ids = append(ids, id)
 		}
 
-		for i := 0; i < len(ids) && !merged; i++ {
-			s1, s1Exists := f.States[ids[i]]
-			if !s1Exists {
-				continue // already merged away earlier in this pass
-			}
-			for j := 0; j < len(ids); j++ {
-				if i == j {
-					continue
-				}
-				s2, s2Exists := f.States[ids[j]]
-				if !s2Exists {
-					continue // already merged away earlier in this pass
-				}
-				if s1.ID == s2.ID {
-					continue
-				}
-
-				concurrent_id := get_concurrent_state_id(s1.ID, s2.ID)
-
-				if concurrent_id == s1.ID || concurrent_id == s2.ID {
-					continue
-				}
-
-				target, targetExists := f.States[concurrent_id]
-				if !targetExists {
-					continue
-				}
-
-				s1_stats, s1StatsExist := f.SStats[s1.ID]
-				s2_stats, s2StatsExist := f.SStats[s2.ID]
-				target_stats, targetStatsExist := f.SStats[concurrent_id]
-				if !s1StatsExist || !s2StatsExist || !targetStatsExist ||
-					s1_stats == nil || s2_stats == nil || target_stats == nil {
-					continue
-				}
-
-				for outcall := range s1.ChildrenOutcalls {
-					target.ChildrenOutcalls[outcall] = true
-				}
-				for outcall := range s2.ChildrenOutcalls {
-					target.ChildrenOutcalls[outcall] = true
-				}
-
-				for outcall, count := range s1_stats.IndividualCounts {
-					target_stats.IndividualCounts[outcall] += count
-				}
-				for outcall, count := range s2_stats.IndividualCounts {
-					target_stats.IndividualCounts[outcall] += count
-				}
-
-				// transitions between s1 and s2 are internal to this merge
-				// track them to avoid double-counting.
-				var fix int64
-				for k, v := range s1_stats.TransitionCounts {
-					if k == s2.ID {
-						fix += v
-					} else if existing, exists := target_stats.TransitionCounts[k]; !exists {
-						target_stats.TransitionCounts[k] = v
-					} else {
-						target_stats.TransitionCounts[k] = v + existing
-					}
-				}
-				for k, v := range s2_stats.TransitionCounts {
-					if k == s1.ID {
-						fix += v
-					} else if existing, exists := target_stats.TransitionCounts[k]; !exists {
-						target_stats.TransitionCounts[k] = v
-					} else {
-						target_stats.TransitionCounts[k] = v + existing
-					}
-				}
-				target_stats.Count += s1_stats.Count + s2_stats.Count - fix
-
-				delete(f.States, s1.ID)
-				delete(f.SStats, s1.ID)
-				delete(f.States, s2.ID)
-				delete(f.SStats, s2.ID)
-				f.replace(s1.ID, target.ID)
-				f.replace(s2.ID, target.ID)
-
-				merged = true
-				break
-			}
-		}
-
-		if !merged {
+		s1ID, s2ID, targetID, found := f.findDisjointSiblingPair(ids)
+		if !found {
 			break
 		}
+		f.mergeSiblingsIntoTarget(s1ID, s2ID, targetID)
 	}
+}
+
+// findDisjointSiblingPair scans for two states s1, s2 with disjoint outcall
+// sets whose union already exists as a third state (target).
+func (f *FSM) findDisjointSiblingPair(ids []string) (s1ID, s2ID, targetID string, found bool) {
+	for i := 0; i < len(ids); i++ {
+		s1, ok := f.States[ids[i]]
+		if !ok {
+			continue
+		}
+		for j := 0; j < len(ids); j++ {
+			if i == j {
+				continue
+			}
+			s2, ok := f.States[ids[j]]
+			if !ok {
+				continue
+			}
+			if s1.ID == s2.ID {
+				continue
+			}
+
+			concurrentID := get_concurrent_state_id(s1.ID, s2.ID)
+			if concurrentID == s1.ID || concurrentID == s2.ID {
+				continue // subset relationship, not a disjoint union - not a match
+			}
+
+			if _, ok := f.States[concurrentID]; !ok {
+				continue // union doesn't correspond to any existing state
+			}
+
+			return s1.ID, s2.ID, concurrentID, true
+		}
+	}
+	return "", "", "", false
+}
+
+// mergeSiblingsIntoTarget folds s1 and s2's stats, outcalls, and transitions
+// into target, then removes s1 and s2 from the FSM.
+func (f *FSM) mergeSiblingsIntoTarget(s1ID, s2ID, targetID string) {
+	s1 := f.States[s1ID]
+	s2 := f.States[s2ID]
+	target := f.States[targetID]
+
+	s1Stats := f.SStats[s1ID]
+	s2Stats := f.SStats[s2ID]
+	targetStats := f.SStats[targetID]
+
+	for outcall := range s1.ChildrenOutcalls {
+		target.ChildrenOutcalls[outcall] = true
+	}
+	for outcall := range s2.ChildrenOutcalls {
+		target.ChildrenOutcalls[outcall] = true
+	}
+
+	for outcall, count := range s1Stats.IndividualCounts {
+		targetStats.IndividualCounts[outcall] += count
+	}
+	for outcall, count := range s2Stats.IndividualCounts {
+		targetStats.IndividualCounts[outcall] += count
+	}
+
+	// transitions between s1 and s2 are internal to this merge
+	// track them to avoid double-counting.
+	var doubleCountedTransitions int64
+	for k, v := range s1Stats.TransitionCounts {
+		if k == s2.ID {
+			doubleCountedTransitions += v
+		} else if existing, exists := targetStats.TransitionCounts[k]; !exists {
+			targetStats.TransitionCounts[k] = v
+		} else {
+			targetStats.TransitionCounts[k] = v + existing
+		}
+	}
+	for k, v := range s2Stats.TransitionCounts {
+		if k == s1.ID {
+			doubleCountedTransitions += v
+		} else if existing, exists := targetStats.TransitionCounts[k]; !exists {
+			targetStats.TransitionCounts[k] = v
+		} else {
+			targetStats.TransitionCounts[k] = v + existing
+		}
+	}
+	targetStats.Count += s1Stats.Count + s2Stats.Count - doubleCountedTransitions
+
+	delete(f.States, s1ID)
+	delete(f.SStats, s1ID)
+	delete(f.States, s2ID)
+	delete(f.SStats, s2ID)
+	f.replace(s1ID, target.ID)
+	f.replace(s2ID, target.ID)
 }
 
 func get_concurrent_state_id(ids ...string) string {
