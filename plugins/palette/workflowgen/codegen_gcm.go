@@ -180,7 +180,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 	{{end}}
 	{{$A := . -}}
 	{{range $_, $f := .Spec.APIConfigs -}}
-	{{$A.GetSamplerString $f.Name $.Spec.HasConcurrentStates}}
+	{{$A.GetSamplerString $f.Name}}
 	handler.work_{{$f.Name}} = work_{{$f.Name}}
 	{{range $i, $o := $f.Outcalls -}}
 	bernoulli_{{$f.Name}}_{{$i}}, err := gcm.NewBernoulliSampler(ctx, {{$o.Probability}}.0 / 100.0)
