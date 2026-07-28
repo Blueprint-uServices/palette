@@ -5,12 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"text/template"
 )
 
 func executeTemplateToString(template_name string, full_template string, args any) (string, error) {
-	tmpl, err := template.New(template_name).Parse(full_template)
+	funcMap := template.FuncMap{
+		"formatFloat": func(f float64) string {
+			s := strconv.FormatFloat(f, 'g', -1, 64)
+			if !strings.ContainsAny(s, ".eE") {
+				s += ".0"
+			}
+			return s
+		},
+	}
+
+	tmpl, err := template.New(template_name).Funcs(funcMap).Parse(full_template)
 	if err != nil {
 		return "", err
 	}
