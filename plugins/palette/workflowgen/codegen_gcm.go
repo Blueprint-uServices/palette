@@ -25,9 +25,12 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	// See the identical comment in composite.go's Generate: this map must be
+	// keyed the same way ServiceSpec.APIConfigs names its APIs, since that is
+	// what the template's $f.Name resolves to when querying it.
 	api_infos := make(map[string]topology.GCMAPIInfo)
 	for _, api_info := range info.APIs {
-		api_infos[api_info.Name] = api_info
+		api_infos[strings.Title(api_info.Name)] = api_info
 	}
 	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)

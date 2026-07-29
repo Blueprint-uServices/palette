@@ -109,7 +109,16 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 					break
 				}
 			}
-			api_configs[api.Name] = apiInfo
+			// Keyed by apiInfo.Name (the Title-cased form), since that is the
+			// name every codegen template actually has in hand ($f.Name from
+			// ranging over this map) when it looks an entry back up by string
+			// key - e.g. GenerateStates in fsm.go/composite.go. Keying by the
+			// raw api.Name instead left every such lookup silently missing
+			// whenever an API name didn't already start uppercase: the map
+			// returns PFA-less zero-value APIInfo for the failed lookup rather
+			// than erroring, so no state functions were emitted at all, and the
+			// still-referenced "<Name>_start" call became a compile error.
+			api_configs[apiInfo.Name] = apiInfo
 		}
 		all_services[service_name] = spec
 		spec.Dependencies = dependencies

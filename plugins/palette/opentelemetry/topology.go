@@ -278,12 +278,17 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			procMap[pname] = sanitizeServiceName(proc.ServiceName)
 		}
 
+		// Drop the client half of each RPC so a caller does not gain an API
+		// whose name collides with the callee's; both the stats and the causal
+		// data below are built from the collapsed spans so they stay in step.
+		spans := collapseClientServerSpans(t.Spans, procMap)
+
 		span_map := make(map[string]Span)
-		for _, span := range t.Spans {
+		for _, span := range spans {
 			span_map[span.SpanID] = span
 		}
 
-		span_graph := buildGraph(t.Spans)
+		span_graph := buildGraph(spans)
 		for spanid, children := range span_graph {
 			span := span_map[spanid]
 			children_spans := []Span{}
@@ -294,8 +299,13 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		}
 
 		// Parse rows for causal data
-		for _, span := range t.Spans {
-			op := span.OperationName
+		for _, span := range spans {
+			// Use the sanitized operation name so causal-data column names
+			// match the API names and GCM node names in the topology. The raw
+			// name diverges whenever an operation contains a "/" or a space
+			// (e.g. the gRPC name "/user.User/CheckUser"), which the GCM fitter
+			// then fails to find as a column.
+			op := sanitizeOpName(span.OperationName)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]

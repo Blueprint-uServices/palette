@@ -24,10 +24,8 @@ type Reference struct {
 	SpanID  string `json:"spanID"`
 }
 
-type Log struct {
-	Timestamp string  `json:"timestamp"`
-	Fields    []Field `json:"fields"`
-}
+// Field is retained for decoding span attributes; nothing decodes them yet.
+
 
 type ProcInfo struct {
 	ServiceName string `json:"serviceName"`
@@ -41,7 +39,12 @@ type Span struct {
 	StartTime     uint64      `json:"startTime"`
 	Duration      uint64      `json:"duration"`
 	Process       string      `json:"processID"`
-	Logs          []Log       `json:"logs"` // Logs will be unused
+
+	// Logs are not used when building a topology, and their shape varies by
+	// tracing backend - Jaeger writes a log timestamp as a number, others as a
+	// string. Decoding them into a typed struct made an entire trace file fail
+	// to parse when the type did not match, so they are kept undecoded.
+	Logs []json.RawMessage `json:"logs"`
 }
 
 type Trace struct {

@@ -33,9 +33,14 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	sargs.ConstructorString = s.ConsString()
 	sargs.WorkloadMechanism = workloadMechanism
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	// Keyed by the same Title-cased form as ServiceSpec.APIConfigs, since that
+	// is what $f.Name resolves to when the template queries this map (e.g. via
+	// SamplerType). causal_info.json stores the API's raw, un-Titled name, so
+	// looking it up with the raw key here would silently miss whenever that
+	// name doesn't already start with an uppercase letter.
 	apiInfos := make(map[string]topology.GCMAPIInfo)
 	for _, apiInfo := range info.APIs {
-		apiInfos[apiInfo.Name] = apiInfo
+		apiInfos[strings.Title(apiInfo.Name)] = apiInfo
 	}
 	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)

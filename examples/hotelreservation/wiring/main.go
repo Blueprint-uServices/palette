@@ -10,5 +10,10 @@ func main() {
 	cmdbuilder.MakeAndExecute(
 		name,
 		specs.Process,
+		specs.Composite,
+		specs.Concurrent,
+		specs.Sequential,
+		specs.GCM,
+		specs.PFA,
 	)
 }
