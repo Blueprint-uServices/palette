@@ -46,7 +46,17 @@ func childOfParent(s Span) (string, bool) {
 // span whose child carries the same sanitized operation name. The client is
 // always the parent (the caller initiates), so the parent is dropped and the
 // child kept.
-func collapseClientServerSpans(spans []Span, procMap map[string]string) []Span {
+//
+// The second return value maps each surviving span id to the duration its
+// caller observed for it. The two halves of an RPC measure different things:
+// the server span is the work the callee did, while the client span is how long
+// the caller waited, which additionally covers serialization and the network.
+// Both are needed - a callee's own model should reproduce its work, but a
+// caller's latency depends on the wait - so the client span's duration is
+// carried out here rather than being discarded with the span. Spans with no
+// client half (a datastore call, say) report their own duration, which is
+// already what the caller waited for.
+func collapseClientServerSpans(spans []Span, procMap map[string]string) ([]Span, map[string]uint64) {
 	copied := make([]Span, len(spans))
 	copy(copied, spans)
 
@@ -62,6 +72,13 @@ func collapseClientServerSpans(spans []Span, procMap map[string]string) []Span {
 		}
 	}
 
+	// call_latency defaults to each span's own duration, which is already the
+	// caller-observed time for anything that has no separate client span.
+	call_latency := make(map[string]uint64, len(copied))
+	for _, s := range copied {
+		call_latency[s.SpanID] = s.Duration
+	}
+
 	removed := make(map[string]bool)
 	for _, s := range copied {
 		op := sanitizeOpName(s.OperationName)
@@ -72,13 +89,16 @@ func collapseClientServerSpans(spans []Span, procMap map[string]string) []Span {
 			}
 			if sanitizeOpName(copied[childIdx].OperationName) == op {
 				removed[s.SpanID] = true
+				// Hand the client's measurement to the server span that
+				// replaces it, before this one is dropped.
+				call_latency[childID] = s.Duration
 				break
 			}
 		}
 	}
 
 	if len(removed) == 0 {
-		return copied
+		return copied, call_latency
 	}
 
 	// Resolve a parent id to the nearest ancestor that survives, so a chain of
@@ -121,7 +141,7 @@ func collapseClientServerSpans(spans []Span, procMap map[string]string) []Span {
 		s.References = new_refs
 		result = append(result, s)
 	}
-	return result
+	return result, call_latency
 }
 
 // sanitizeOpName turns a raw span operation name into an API name/id. That

@@ -277,10 +277,10 @@ var compositeSeqTemplate = `
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration / 1e3))
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
-		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
 	}
 	{{end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
@@ -326,7 +326,7 @@ var compositeConcurrentTemplate = `
 	{{range $i, $o := .Outcalls -}}
 	outcall_name_{{$i}} := "{{$o.BaggageKey}}"
 	baggage.Set(outcall_name_{{$i}} + "_called", called[{{$i}}])
-	baggage.Set(outcall_name_{{$i}} + "_latency", latency[{{$i}}])
+	baggage.Set(outcall_name_{{$i}} + "_call_latency", latency[{{$i}}])
 	{{end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
 	{{end}}

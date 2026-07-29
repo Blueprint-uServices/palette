@@ -6,6 +6,13 @@ import (
 	"os"
 )
 
+// CallLatencySuffix names the variable holding how long a caller waited for an
+// outcall, as opposed to "_latency", which is how long the callee itself took.
+// The two differ by the RPC overhead. A caller's model is fitted against this
+// one, because it is what the generated code measures at runtime by timing the
+// call. Generated code embeds this suffix literally, so the two must agree.
+const CallLatencySuffix = "_call_latency"
+
 type LinkInfo struct {
 	Target            string  `json:"link"`
 	IsProbabilityLink bool    `json:"is_probability"`

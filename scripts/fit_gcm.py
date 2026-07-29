@@ -6,6 +6,9 @@ import json
 import dowhy.gcm as gcm
 import scipy.stats as stats
 
+# Must match topology.CallLatencySuffix on the Go side.
+CALL_LATENCY_SUFFIX = "_call_latency"
+
 def parse_args():
   parser = argparse.ArgumentParser(usage="python fit_gcm --causal_data data.csv --topology topology.json")
   parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
@@ -23,13 +26,19 @@ def clean_data(fname):
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
 
+  # Columns already carrying the call-latency suffix hold a caller-observed
+  # duration and are referenced by the causal graph under exactly that name, so
+  # they are left alone. Only the plain per-operation columns get expanded into
+  # a _called indicator and renamed to _latency; appending _latency to a
+  # _call_latency column too would produce a name no graph ever asks for.
+  base_cols = [col for col in df.columns if not col.endswith(CALL_LATENCY_SUFFIX)]
+
   # Add the columns indicating an api was called
-  original_cols = df.columns
-  for col in original_cols:
+  for col in base_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
 
   # Rename other columns to latency
-  rename_map = {col: f"{col}_latency" for col in original_cols}
+  rename_map = {col: f"{col}_latency" for col in base_cols}
   df.rename(columns=rename_map, inplace=True)
 
   # Set cells with no value to 0 because graphical causal model

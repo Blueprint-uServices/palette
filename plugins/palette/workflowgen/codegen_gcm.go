@@ -217,10 +217,10 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration / 1e3))
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
-		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
 	}
 	{{end}}
 	api_dur := time.Since(api_start).Nanoseconds()

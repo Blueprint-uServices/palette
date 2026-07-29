@@ -281,7 +281,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		// Drop the client half of each RPC so a caller does not gain an API
 		// whose name collides with the callee's; both the stats and the causal
 		// data below are built from the collapsed spans so they stay in step.
-		spans := collapseClientServerSpans(t.Spans, procMap)
+		spans, call_latency := collapseClientServerSpans(t.Spans, procMap)
 
 		span_map := make(map[string]Span)
 		for _, span := range spans {
@@ -317,6 +317,15 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			col := CSVCol{Name: op, Value: span_map[span.SpanID].Duration}
 			tg.CausalData.Rows[t.TraceID].Cols[op] = col
 			tg.CausalData.ColNames[op] = true
+
+			// A caller's latency depends on how long it waited for this call,
+			// not on how much work the callee did, and the two differ by the
+			// RPC overhead. Recorded separately so a caller's model can be
+			// fitted against the same quantity the generated code measures at
+			// runtime (a stopwatch around the call).
+			call_col := op + topology.CallLatencySuffix
+			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: call_latency[span.SpanID]}
+			tg.CausalData.ColNames[call_col] = true
 			tg.CausalData.Mux.Unlock()
 		}
 	}

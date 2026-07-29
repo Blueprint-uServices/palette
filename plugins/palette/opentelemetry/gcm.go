@@ -24,8 +24,13 @@ func generateSimpleCausalGraph(api *topology.API, serviceName string) {
 
 		start_node.Links = append(start_node.Links, prob_link)
 
+		// The caller's latency is driven by how long it waited for this call,
+		// which includes the RPC overhead, not by the callee's own execution
+		// time. Those are separate variables; using the callee's own "_latency"
+		// here would fit the model against a quantity several times smaller
+		// than the one the generated code measures at runtime.
 		call_node := topology.CausalNode{}
-		call_node.Name = outcall.ID + "_latency"
+		call_node.Name = outcall.ID + topology.CallLatencySuffix
 		call_node.Service = serviceName
 
 		prob_call_link := topology.LinkInfo{}
