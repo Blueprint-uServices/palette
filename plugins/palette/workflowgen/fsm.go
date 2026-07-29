@@ -73,6 +73,7 @@ func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 				new_oc.Probability = int(oc.Probability * 100)
 				new_oc.ServiceName = v.ServiceName
 				new_oc.MsgSize = v.MsgSize
+				new_oc.BaggageKey = v.BaggageKey
 				args.Outcalls = append(args.Outcalls, new_oc)
 			}
 		}

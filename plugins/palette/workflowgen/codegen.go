@@ -22,6 +22,13 @@ type Outcall struct {
 	ServiceName string
 	APIName     string
 	MsgSize     int64
+	// BaggageKey is the callee's name as the fitted causal model refers to it.
+	// It is deliberately separate from APIName: APIName is Title-cased so it
+	// can be emitted as a Go method name, whereas the causal model's
+	// predecessors keep the raw topology name. Writing baggage under the
+	// Title-cased name meant every "<callee>_latency" lookup in a generated
+	// causal equation missed and silently read 0.
+	BaggageKey string
 }
 
 type APIInfo struct {

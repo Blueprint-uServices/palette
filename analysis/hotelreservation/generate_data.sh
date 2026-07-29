@@ -204,5 +204,5 @@ if [ "$RUN_V" -eq 1 ]; then
         composite \
         "$TRACE_DIR/composite" \
         run_target_servicea \
-        -w composite -o composite -work_mech_composite sleep
+        -w composite -o composite -work_mech_composite mmul
 fi

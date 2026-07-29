@@ -99,7 +99,10 @@ def fit_model(graph, data, concurrent_apis):
   gcm.auto.assign_causal_mechanisms(causal_model, data)
 
   for node in causal_model.graph.nodes:
-    predecessors = list(causal_model.graph.predecessors(node))
+    # Sorted, because dowhy builds the training matrix with
+    # get_ordered_predecessors (which sorts). latency_col_idx below indexes
+    # columns of that matrix, so it has to agree with dowhy's ordering.
+    predecessors = sorted(causal_model.graph.predecessors(node))
     if len(predecessors) == 0:
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
@@ -121,7 +124,12 @@ def get_params(api, causal_model, data, is_concurrent):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
-  parents = list(causal_model.graph.predecessors(target_outcome))
+  # Sorted, to match dowhy's get_ordered_predecessors, which is the column
+  # order the mechanism was fitted against. Using the graph's own iteration
+  # order instead silently pairs each fitted coefficient with the wrong parent
+  # name, and feeds `inputs` to the model with its columns permuted - which
+  # also makes the residuals below meaningless.
+  parents = sorted(causal_model.graph.predecessors(target_outcome))
   inputs = data[parents].to_numpy()
   actual = data[target_outcome].to_numpy()
   actual = actual.reshape((actual.shape[0], 1))
@@ -147,7 +155,11 @@ def get_params(api, causal_model, data, is_concurrent):
 
     params["intercept"] = mechanism.prediction_model.intercept_
 
-    predicted = mechanism.draw_samples(inputs)
+    # predict(), not draw_samples(): the latter adds a fresh draw of the noise
+    # on top of the deterministic part, so the "residuals" would carry two
+    # independent copies of the noise and their stddev would come out a factor
+    # of sqrt(2) too wide.
+    predicted = mechanism.prediction_model.predict(inputs)
     residuals = actual - predicted
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err
@@ -164,7 +176,8 @@ def get_params(api, causal_model, data, is_concurrent):
       params["predecessors"].append({"name": parent, "coeff": coefs[i]})
     params["intercept"] = intercept
 
-    predicted = mechanism.draw_samples(inputs)
+    # predict(), not draw_samples() - see the note in the concurrent branch.
+    predicted = mechanism.prediction_model.predict(inputs)
     residuals = actual - predicted
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err

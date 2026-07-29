@@ -128,6 +128,7 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 				newOc.Probability = int(oc.Probability * 100)
 				newOc.ServiceName = v.ServiceName
 				newOc.MsgSize = v.MsgSize
+				newOc.BaggageKey = v.BaggageKey
 				args.Outcalls = append(args.Outcalls, newOc)
 			}
 		}
@@ -266,7 +267,7 @@ var compositeSeqTemplate = `
 	}
 	{{range $i, $o := .Outcalls -}}
 	choice_{{$i}} := handler.bernoulli_{{$.Name}}_{{$i}}.Rand(ctx)
-	outcall_name_{{$i}} := "{{$o.APIName}}"
+	outcall_name_{{$i}} := "{{$o.BaggageKey}}"
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
@@ -323,7 +324,7 @@ var compositeConcurrentTemplate = `
 	default:
 	}
 	{{range $i, $o := .Outcalls -}}
-	outcall_name_{{$i}} := "{{$o.APIName}}"
+	outcall_name_{{$i}} := "{{$o.BaggageKey}}"
 	baggage.Set(outcall_name_{{$i}} + "_called", called[{{$i}}])
 	baggage.Set(outcall_name_{{$i}} + "_latency", latency[{{$i}}])
 	{{end}}

@@ -89,6 +89,10 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
+				// Untitled: the causal model names its predecessors with the
+				// raw topology name, and the generated equations look them up
+				// by that exact string.
+				o.BaggageKey = outcall.APIName
 				outcalls = append(outcalls, o)
 				outcall_map[outcall.ID] = o
 			}

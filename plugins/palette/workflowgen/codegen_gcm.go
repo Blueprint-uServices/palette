@@ -207,7 +207,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	}
 	{{range $i, $o := $f.Outcalls -}}
 	choice_{{$i}} := handler.bernoulli_{{$f.Name}}_{{$i}}.Rand(ctx)
-	outcall_name_{{$i}} := "{{$o.APIName}}"
+	outcall_name_{{$i}} := "{{$o.BaggageKey}}"
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
