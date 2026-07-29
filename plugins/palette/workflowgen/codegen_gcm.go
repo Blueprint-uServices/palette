@@ -239,22 +239,28 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 
 `
 
+// formatFloat, not plain interpolation: these are declared with := , so a value
+// that happens to be integral (0, or exactly 1) would render as an untyped int
+// constant and the variable would come out typed int, which then fails to
+// satisfy the float64 parameters of the sampler constructors. A well-fitted
+// model makes this likely rather than exotic - residual means land on exactly 0.
 var normal_model_template = `
-	mean_{{.Name}} := {{.Mean}}
-	std_{{.Name}} := {{.Std}}
+	mean_{{.Name}} := {{formatFloat .Mean}}
+	std_{{.Name}} := {{formatFloat .Std}}
 	work_{{.Name}}, err := gcm.NewNoiseSampler(ctx, mean_{{.Name}}, std_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
 `
 
+// See the note on normal_model_template for why these use formatFloat.
 var lreg_model_template = `
-	noise_mean_{{.Name}} := {{.Mean}}
-	noise_std_{{.Name}} := {{.Std}}
+	noise_mean_{{.Name}} := {{formatFloat .Mean}}
+	noise_std_{{.Name}} := {{formatFloat .Std}}
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "linear_reg"}}
-		val += {{.Intercept}}
+		val += {{formatFloat .Intercept}}
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
@@ -270,7 +276,7 @@ var concurrent_max_model_template = `
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "concurrent_max"}}
-		val += {{.Intercept}}
+		val += {{formatFloat .Intercept}}
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
