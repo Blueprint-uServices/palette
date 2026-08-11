@@ -9,6 +9,7 @@ command that can be left unattended.
     ./analysis/run_experiment.py hotelreservation --stages actual,composite
     ./analysis/run_experiment.py --reanalyze latest --app hotelreservation
     ./analysis/run_experiment.py hotelreservation --dry-run
+    ./analysis/run_experiment.py hotelreservation --clean
 
 Everything that varies between experiments lives in analysis/experiments/*.toml,
 """
@@ -181,6 +182,26 @@ def preflight(cfg: dict, results_root: Path) -> list[str]:
     if problems:
         raise Fail("preflight failed:\n  - " + "\n  - ".join(problems))
     return warnings
+
+
+def clean_wiring(cfg: dict, dry_run: bool = False) -> None:
+    """Remove generated build/codegen artifacts from the wiring dir."""
+    wiring = REPO / cfg["wiring_dir"]
+    dirs = {s["out"] for s in cfg["stages"].values()} | {"workflow", "workloadgen"}
+    files = ("topology.json", "causal_data.csv", "causal_info.json", "output.csv", "bmark.csv")
+
+    for name in sorted(dirs):
+        path = wiring / name
+        if path.exists():
+            say(f"  {'[dry-run] would rm -rf' if dry_run else 'rm -rf'} {path.relative_to(REPO)}")
+            if not dry_run:
+                shutil.rmtree(path)
+    for name in files:
+        path = wiring / name
+        if path.exists():
+            say(f"  {'[dry-run] would rm' if dry_run else 'rm'} {path.relative_to(REPO)}")
+            if not dry_run:
+                path.unlink()
 
 
 # ----------------------------------------------------------------------------
@@ -559,6 +580,9 @@ def main() -> int:
                    help="recompute metrics and figures for an existing run ('latest' allowed)")
     p.add_argument("--app", help="app name, required with --reanalyze")
     p.add_argument("--dry-run", action="store_true", help="print the plan without running")
+    p.add_argument("--clean", action="store_true",
+                   help="remove generated build/codegen artifacts from the wiring dir first "
+                        "(equivalent to generate_data.sh's -r)")
     args = p.parse_args()
 
     results_root = args.results_root.resolve()
@@ -585,6 +609,14 @@ def main() -> int:
     cfg = load_config(args.experiment)
     if args.tput:
         cfg["workload"]["tput"] = args.tput
+
+    if args.clean:
+        banner(f"cleaning {cfg['wiring_dir']}")
+        clean_wiring(cfg, dry_run=args.dry_run)
+        # --clean on its own (no other run-affecting flag) is a standalone
+        run_requested = args.stages is not None or args.tput is not None or args.note is not None
+        if not run_requested:
+            return 0
 
     stages = [s.strip() for s in args.stages.split(",")] if args.stages else list(cfg["stage_order"])
     unknown = [s for s in stages if s not in cfg["stages"]]
