@@ -295,7 +295,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 		// Parse rows for causal data
 		for _, span := range t.Spans {
-			op := span.OperationName
+			op := sanitizeOpName(span.OperationName)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]

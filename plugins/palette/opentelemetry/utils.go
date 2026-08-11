@@ -23,6 +23,7 @@ func buildGraph(spans []Span) map[string][]string {
 
 func sanitizeOpName(opname string) string {
 	s := strings.ReplaceAll(opname, "/", "")
+	s = strings.ReplaceAll(s, ".", "")
 	s = strings.ReplaceAll(s, " ", "_")
 
 	if s == "" {
