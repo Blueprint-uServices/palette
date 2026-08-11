@@ -141,6 +141,18 @@ Open the copy and change what you need — for a sleep-based variant, set
 ./analysis/run_experiment.py hr_sleep --note "sleep instead of mmul"
 ```
 
+Same for the noise added on top of a causal sampler's prediction: it defaults
+to `noise_mech = "gaussian"` in `[stages.composite]`. To generate a variant
+with no noise (the causal equation's prediction is used as-is), copy the
+config and set `noise_mech = "none"`:
+
+```bash
+cp analysis/experiments/hotelreservation.toml analysis/experiments/hr_no_noise.toml
+# edit hr_no_noise.toml: [stages.composite] noise_mech = "none"
+./analysis/run_experiment.py hr_no_noise --stages actual,process,composite \
+    --note "no noise, isolating the causal equation's own accuracy"
+```
+
 `analysis/experiments/hotelreservation.toml` has a comment on every field.
 The name you pass on the command line is the filename without `.toml`, and it
 is also the prefix of the run id — so `hr_sleep` runs stay distinguishable from

@@ -271,12 +271,15 @@ def run_stage(name: str, cfg: dict, args, run_dir: Path) -> dict:
     scratch = scratch_traces(cfg["app"])
     log = run_dir / "logs" / f"{name}.log"
     started = time.time()
-    banner(f"stage: {name}  (spec={stage['spec']}, work={stage.get('work_mech','-')})")
+    banner(f"stage: {name}  (spec={stage['spec']}, work={stage.get('work_mech','-')}, "
+           f"noise={stage.get('noise_mech','-')})")
 
     # ---- codegen -----------------------------------------------------------
     cmd = ["go", "run", "main.go", "-w", stage["spec"], "-o", stage["out"]]
     if stage.get("work_flag"):
         cmd += [stage["work_flag"], stage["work_mech"]]
+    if stage.get("noise_flag"):
+        cmd += [stage["noise_flag"], stage["noise_mech"]]
     for extra in stage.get("extra", []):
         cmd.append(extra.replace("{traces}", str(scratch)))
     if args.dry_run:
