@@ -24,7 +24,7 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 // Generate generates a service implementation combining Probabilistic Finite Automate and Graphical Causal Model pattern.
 // APIs are structured as state machines where each state can have probabilistic transitions.
 // Causal models are utilised to sample the work performed by each state.
-func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string) error {
+func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string, noiseMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -37,7 +37,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
 	}
-	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism}}
+	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
