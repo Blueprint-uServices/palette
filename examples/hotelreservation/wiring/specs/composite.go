@@ -1,0 +1,65 @@
+package specs
+
+import (
+	"flag"
+	"log"
+
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/blueprint/plugins/goproc"
+	"github.com/blueprint-uservices/blueprint/plugins/http"
+	"github.com/blueprint-uservices/blueprint/plugins/jaeger"
+	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
+	"github.com/blueprint-uservices/blueprint/plugins/opentelemetry"
+	"github.com/blueprint-uservices/palette/plugins/palette"
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
+)
+
+var workload_mechanism_pfa_gcm = flag.String("work_mech_composite", "mmul", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep)")
+
+var Composite = cmdbuilder.SpecOption{
+	Name:        "composite",
+	Description: "Deploys each service using PFA state machines with GCM-based runtime and causal work correction",
+	Build:       makeCompositeSpec,
+}
+
+func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
+	jaeger_collector := jaeger.Collector(spec, "jaeger")
+	var services []string
+	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {
+		services = append(services, serviceName)
+		opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		http.Deploy(spec, serviceName)
+		goproc.Deploy(spec, serviceName)
+		return linuxcontainer.Deploy(spec, serviceName)
+	}
+	log.Println("Parsing topology")
+	topo, err := topology.ParseTopology(*topo_file_ptr)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Topology has ", len(topo.Services), "services")
+
+	gcmInfo, err := topology.ParseGCMInfo(*causal_info_file_ptr)
+	if err != nil {
+		return services, err
+	}
+
+	log.Println("Creating composite workflow")
+	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "frontend", *workload_mechanism_pfa_gcm)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Workflow has ", len(all_services), "services")
+
+	for _, s := range all_services {
+		if s == "wlgen" {
+			services = append(services, s)
+			continue
+		}
+		updated_name := apply_defaults(spec, s)
+		services = append(services, updated_name)
+	}
+
+	return services, nil
+}
