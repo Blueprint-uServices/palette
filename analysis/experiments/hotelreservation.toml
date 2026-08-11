@@ -1,0 +1,92 @@
+# Experiment: HotelReservation (DeathStarBench)
+#
+# Every knob the old analysis/hotelreservation/generate_data.sh carried as a
+# shell variable lives here instead. A new variant is a copy of this file with
+# a couple of values changed - no new code.
+
+app         = "hotelreservation"
+# Folder name inside palette_results/Experiments (exact casing).
+results_dir = "HotelReservation"
+wiring_dir  = "examples/hotelreservation/wiring"
+targets     = ["HTTP_GET_hotels", "HTTP_GET_recommendations", "HTTP_GET_reservation", "HTTP_GET_user"]
+
+# Order stages run in. "process" builds topology.json + causal_info.json from
+# the traces "actual" produced, so it has to sit between them.
+stage_order = ["actual", "process", "gcm", "pfa", "concurrent", "sequential", "composite"]
+
+[jaeger]
+port           = 12348
+root_service   = "unknown_service:frontend_proc"
+limit          = 10000
+container      = "jaeger_ctr"
+settle_seconds = 10
+
+[workload]
+proc = "./wlgen/wlgen_proc/wlgen_proc/wlgen_proc"
+tput = 40
+# Generated workload generators take one flag per API rather than -target.
+# Apollo rewrites "RunSingle_Downstream" -> "ServiceAServer_Single_Downstream";
+# here the names already match, so both are empty.
+named_flag_strip_prefix = ""
+named_flag_add_prefix   = ""
+
+[analysis]
+service  = "frontend"
+notebook = "Notebooks/apollo.ipynb"
+
+# ---- stages -------------------------------------------------------------
+# runner: "target" -> -target <name>   (the hand-written app)
+#         "named"  -> -<Name> 100      (Palette-generated wlgens)
+#         "none"   -> no workload, no docker (codegen only)
+
+[stages.actual]
+spec   = "default"
+out    = "build"
+runner = "target"
+traces = "actual"
+
+[stages.process]
+spec   = "process"
+out    = "process-build"
+runner = "none"
+extra  = ["-trace_dir", "{traces}/actual"]
+
+[stages.gcm]
+spec       = "gcm"
+out        = "gcm-build"
+runner     = "named"
+traces     = "gcm"
+work_flag  = "-work_mech"
+work_mech  = "mmul"
+
+[stages.pfa]
+spec       = "pfa"
+out        = "pfa-build"
+runner     = "named"
+traces     = "pfa"
+work_flag  = "-work_mech_pfa"
+work_mech  = "mmul"
+
+[stages.concurrent]
+spec       = "concurrent"
+out        = "conc-build"
+runner     = "named"
+traces     = "concurrent"
+work_flag  = "-work_mech_conc"
+work_mech  = "mmul"
+
+[stages.sequential]
+spec       = "sequential"
+out        = "seq-build"
+runner     = "named"
+traces     = "sequential"
+work_flag  = "-work_mech_seq"
+work_mech  = "mmul"
+
+[stages.composite]
+spec       = "composite"
+out        = "composite"
+runner     = "named"
+traces     = "composite"
+work_flag  = "-work_mech_composite"
+work_mech  = "mmul"
