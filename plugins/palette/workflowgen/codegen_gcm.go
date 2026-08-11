@@ -17,7 +17,7 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 	return &GCMGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
-func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string) error {
+func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -29,7 +29,7 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
 	}
-	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism}
+	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
 }
 
@@ -38,6 +38,7 @@ type serviceGCMArgs struct {
 	Info              *topology.GCMServiceInfo
 	ApiInfos          map[string]topology.GCMAPIInfo
 	WorkloadMechanism string
+	NoiseMechanism    string
 }
 
 func (s *serviceGCMArgs) GetMean(name string) (string, error) {
@@ -78,11 +79,12 @@ func (s *serviceGCMArgs) SamplerType(name string) (string, error) {
 }
 
 type modelArgs struct {
-	Name         string
-	Mean         float64
-	Std          float64
-	Intercept    float64
-	Predecessors []topology.GCMPredecessorInfo
+	Name           string
+	Mean           float64
+	Std            float64
+	Intercept      float64
+	Predecessors   []topology.GCMPredecessorInfo
+	NoiseMechanism string
 }
 
 func (m *modelArgs) PredecessorString(model string) (string, error) {
@@ -131,6 +133,7 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
 			margs.Predecessors = v.Predecessors
+			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("linearRegSampler", lreg_model_template, &margs)
 		} else if v.Model == "concurrent_max" {
 			margs := modelArgs{}
@@ -139,6 +142,7 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
 			margs.Predecessors = v.Predecessors
+			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("concurrentMaxSampler", concurrent_max_model_template, &margs)
 		}
 	}
@@ -255,7 +259,7 @@ var lreg_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +275,7 @@ var concurrent_max_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
