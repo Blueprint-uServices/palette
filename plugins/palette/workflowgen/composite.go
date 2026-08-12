@@ -35,7 +35,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	apiInfos := make(map[string]topology.GCMAPIInfo)
 	for _, apiInfo := range info.APIs {
-		apiInfos[strings.Title(apiInfo.Name)] = apiInfo
+		apiInfos[apiInfo.Name] = apiInfo
 	}
 	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)

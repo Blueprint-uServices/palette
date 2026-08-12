@@ -116,7 +116,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 					break
 				}
 			}
-			api_configs[apiInfo.Name] = apiInfo
+			api_configs[api.Name] = apiInfo
 		}
 		all_services[service_name] = spec
 		spec.Dependencies = dependencies

@@ -27,7 +27,7 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	api_infos := make(map[string]topology.GCMAPIInfo)
 	for _, api_info := range info.APIs {
-		api_infos[strings.Title(api_info.Name)] = api_info
+		api_infos[api_info.Name] = api_info
 	}
 	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
