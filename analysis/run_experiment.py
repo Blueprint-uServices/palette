@@ -35,6 +35,10 @@ REPO = Path(__file__).resolve().parent.parent
 EXPERIMENTS = REPO / "analysis" / "experiments"
 DEFAULT_RESULTS = REPO.parent / "palette_results"
 
+# The stage every other stage is scored against. Shared by collect() and
+# compute_metrics() so the two cannot drift apart.
+BASELINE_STAGE = "actual"
+
 # Where the Go pipeline stages traces before they are published.
 def scratch_traces(app: str) -> Path:
     return REPO / "analysis" / app / "data" / "traces"
@@ -335,18 +339,39 @@ def run_stage(name: str, cfg: dict, args, run_dir: Path) -> dict:
 # publishing
 # ----------------------------------------------------------------------------
 
-def collect(cfg: dict, run_dir: Path) -> dict:
-    """Copy traces and model artifacts out of the working tree into the run."""
+def collect(cfg: dict, run_dir: Path, stages: list[str]) -> dict:
+    """Copy traces and model artifacts out of the working tree into the run.
+    """
     wiring = REPO / cfg["wiring_dir"]
     scratch = scratch_traces(cfg["app"])
     artifacts = {}
 
+    wanted = {cfg["stages"][s]["traces"] for s in stages
+              if cfg["stages"][s].get("traces")}
+
+    # The baseline is deliberately reused rather than regenerated every run,
+    # so carry it over when it wasn't part of this run - but record that it
+    # was, so it is never mistaken for freshly collected data.
+    carried = []
+    baseline_sub = cfg["stages"].get(BASELINE_STAGE, {}).get("traces")
+    if baseline_sub and baseline_sub not in wanted and (scratch / baseline_sub).exists():
+        wanted.add(baseline_sub)
+        carried.append(baseline_sub)
+
     dest_traces = run_dir / "traces"
-    if scratch.exists():
-        if dest_traces.exists():
-            shutil.rmtree(dest_traces)
-        shutil.copytree(scratch, dest_traces)
+    if dest_traces.exists():
+        shutil.rmtree(dest_traces)
+    copied = []
+    for sub in sorted(wanted):
+        src = scratch / sub
+        if src.exists():
+            shutil.copytree(src, dest_traces / sub)
+            copied.append(sub)
+    if copied:
         artifacts["traces_dir"] = str(dest_traces)
+        artifacts["traces_stages"] = copied
+        if carried:
+            artifacts["traces_carried_over"] = carried
 
     for fname in ("topology.json", "causal_info.json", "causal_data.csv"):
         src = wiring / fname
@@ -409,7 +434,7 @@ def compute_metrics(cfg: dict, run_dir: Path) -> dict:
     from scipy import stats as sps
 
     traces = run_dir / "traces"
-    baseline_stage = "actual"
+    baseline_stage = BASELINE_STAGE
     metrics = {"unit": "ms", "basis": "root span (end to end)", "targets": {}}
 
     for target in cfg["targets"]:
@@ -549,10 +574,6 @@ def prompt_note() -> str:
 
 def new_run_id(cfg: dict, stages: list[str]) -> str:
     """Identify a run by its *config name*, not its app.
-
-    Variants of the same app (hotelreservation vs hr_sleep) share an app name
-    but are different experiments; keying on the app alone would make their
-    run ids indistinguishable.
     """
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%MZ")
     mechs = sorted({cfg["stages"][s].get("work_mech") for s in stages
@@ -563,10 +584,6 @@ def new_run_id(cfg: dict, stages: list[str]) -> str:
 
 def app_root(results_root: Path, cfg: dict) -> Path:
     """Folder for this app inside the results repo.
-
-    Taken from config rather than derived from the app name: the existing
-    folders use casing that no simple transform reproduces ("HotelReservation"
-    is not "hotelreservation".title()).
     """
     return results_root / "Experiments" / cfg.get("results_dir", cfg["app"])
 
@@ -658,7 +675,7 @@ def main() -> int:
         say("\ninterrupted")
 
     banner("publishing")
-    artifacts = collect(cfg, run_dir)
+    artifacts = collect(cfg, run_dir, stages)
     metrics = compute_metrics(cfg, run_dir) if status == "ok" else {}
     if metrics:
         (run_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))

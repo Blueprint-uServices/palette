@@ -8,7 +8,7 @@ app         = "hotelreservation"
 # Folder name inside palette_results/Experiments (exact casing).
 results_dir = "HotelReservation"
 wiring_dir  = "examples/hotelreservation/wiring"
-targets     = ["HTTP_GET_hotels", "HTTP_GET_recommendations", "HTTP_GET_reservation", "HTTP_GET_user"]
+targets     = ["HTTP_GET_hotels", "HTTP_GET_recommendations", "HTTP_POST_reservation", "HTTP_POST_user"]
 
 # Order stages run in. "process" builds topology.json + causal_info.json from
 # the traces "actual" produced, so it has to sit between them.
@@ -89,4 +89,6 @@ out        = "composite"
 runner     = "named"
 traces     = "composite"
 work_flag  = "-work_mech_composite"
-work_mech  = "mmul"
+work_mech  = "sleep"
+noise_flag = "-noise_mech_composite"
+noise_mech = "gaussian"
