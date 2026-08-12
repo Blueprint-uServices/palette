@@ -85,7 +85,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
 				dependencies[outcall_service_name] = true
 				o := workflowgen.Outcall{}
-				o.APIName = strings.Title(outcall.APIName)
+				o.APIName = outcall.APIName
 				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
@@ -94,7 +94,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 			}
 			apiInfo := workflowgen.APIInfo{}
 			apiInfo.Configs = configs
-			apiInfo.Name = strings.Title(api.Name)
+			apiInfo.Name = api.Name
 			apiInfo.Outcalls = outcalls
 			apiInfo.MsgSize = int64(msgsize)
 			apiInfo.ResultSize = int64(resultsize)
