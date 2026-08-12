@@ -16,6 +16,7 @@ import (
 )
 
 var workload_mechanism_pfa_gcm = flag.String("work_mech_composite", "mmul", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep)")
+var noise_mechanism_pfa_gcm = flag.String("noise_mech_composite", "gaussian", "Mechanism to use for causal sampler noise in PFA+GCM mode (gaussian/none)")
 
 var Composite = cmdbuilder.SpecOption{
 	Name:        "composite",
@@ -46,7 +47,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Creating composite workflow")
-	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "frontend", *workload_mechanism_pfa_gcm)
+	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "frontend", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm)
 	if err != nil {
 		return services, err
 	}

@@ -99,7 +99,7 @@ def fit_model(graph, data, concurrent_apis):
   gcm.auto.assign_causal_mechanisms(causal_model, data)
 
   for node in causal_model.graph.nodes:
-    predecessors = list(causal_model.graph.predecessors(node))
+    predecessors = sorted(causal_model.graph.predecessors(node))
     if len(predecessors) == 0:
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
@@ -121,7 +121,7 @@ def get_params(api, causal_model, data, is_concurrent):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
-  parents = list(causal_model.graph.predecessors(target_outcome))
+  parents = sorted(causal_model.graph.predecessors(target_outcome))
   inputs = data[parents].to_numpy()
   actual = data[target_outcome].to_numpy()
   actual = actual.reshape((actual.shape[0], 1))
