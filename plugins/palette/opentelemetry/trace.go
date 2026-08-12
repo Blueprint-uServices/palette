@@ -24,11 +24,6 @@ type Reference struct {
 	SpanID  string `json:"spanID"`
 }
 
-type Log struct {
-	Timestamp string  `json:"timestamp"`
-	Fields    []Field `json:"fields"`
-}
-
 type ProcInfo struct {
 	ServiceName string `json:"serviceName"`
 }
