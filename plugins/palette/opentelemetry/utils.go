@@ -1,6 +1,9 @@
 package opentelemetry
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 func buildGraph(spans []Span) map[string][]string {
 	g := make(map[string][]string)
@@ -23,12 +26,16 @@ func buildGraph(spans []Span) map[string][]string {
 
 func sanitizeOpName(opname string) string {
 	s := strings.ReplaceAll(opname, "/", "")
+	s = strings.ReplaceAll(s, ".", "")
 	s = strings.ReplaceAll(s, " ", "_")
 
 	if s == "" {
 		s = "Base"
 	}
-	return s
+
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
 }
 
 func sanitizeServiceName(name string) string {

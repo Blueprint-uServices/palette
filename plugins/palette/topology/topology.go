@@ -33,7 +33,7 @@ type Topology struct {
 }
 
 func (t *Topology) WriteToFile(filename string) error {
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR, os.ModePerm)
+	file, err := os.Create(filename)
 	if err != nil {
 		return err
 	}
