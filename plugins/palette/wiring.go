@@ -50,8 +50,8 @@ func validateWorkloadMechanism(mechanism string) error {
 }
 
 func validateNoiseMechanism(mechanism string) error {
-	if mechanism != "gaussian" && mechanism != "none" {
-		return errors.New("Unknown noise mechanism: " + mechanism + ". Valid options are: gaussian, none")
+	if mechanism != "gaussian" && mechanism != "none" && mechanism != "empirical" {
+		return errors.New("Unknown noise mechanism: " + mechanism + ". Valid options are: gaussian, none, empirical")
 	}
 	return nil
 }

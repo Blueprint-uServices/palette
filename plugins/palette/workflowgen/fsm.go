@@ -19,6 +19,17 @@ func executeTemplateToString(template_name string, full_template string, args an
 			}
 			return s
 		},
+		"formatFloatSlice": func(fs []float64) string {
+			parts := make([]string, len(fs))
+			for i, f := range fs {
+				s := strconv.FormatFloat(f, 'g', -1, 64)
+				if !strings.ContainsAny(s, ".eE") {
+					s += ".0"
+				}
+				parts[i] = s
+			}
+			return "[]float64{" + strings.Join(parts, ", ") + "}"
+		},
 	}
 
 	tmpl, err := template.New(template_name).Funcs(funcMap).Parse(full_template)
