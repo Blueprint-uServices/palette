@@ -24,24 +24,19 @@ type Reference struct {
 	SpanID  string `json:"spanID"`
 }
 
-type Log struct {
-	Timestamp string  `json:"timestamp"`
-	Fields    []Field `json:"fields"`
-}
-
 type ProcInfo struct {
 	ServiceName string `json:"serviceName"`
 }
 
 type Span struct {
-	TraceID       string      `json:"traceId"`
-	SpanID        string      `json:"spanId"`
-	OperationName string      `json:"operationName"`
-	References    []Reference `json:"references"`
-	StartTime     uint64      `json:"startTime"`
-	Duration      uint64      `json:"duration"`
-	Process       string      `json:"processID"`
-	Logs          []Log       `json:"logs"` // Logs will be unused
+	TraceID       string            `json:"traceId"`
+	SpanID        string            `json:"spanId"`
+	OperationName string            `json:"operationName"`
+	References    []Reference       `json:"references"`
+	StartTime     uint64            `json:"startTime"`
+	Duration      uint64            `json:"duration"`
+	Process       string            `json:"processID"`
+	Logs          []json.RawMessage `json:"logs"` // Logs will be unused
 }
 
 type Trace struct {
