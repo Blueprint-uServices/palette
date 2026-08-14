@@ -2,7 +2,9 @@ package gcm
 
 import (
 	"context"
+	"errors"
 	"log"
+	"math/rand"
 
 	"gonum.org/v1/gonum/stat/distuv"
 )
@@ -35,17 +37,64 @@ func (n *NoiseSampler) Rand(ctx context.Context) float64 {
 	return n.Dist.Rand()
 }
 
-type CausalSampler struct {
-	CausalEqn func(baggage *CausalBaggage) float64
-	Noise     *NoiseSampler
+// Noise is a pluggable mechanism for perturbing a CausalSampler's prediction.
+type Noise interface {
+	Rand(ctx context.Context) float64
 }
 
-func NewCausalSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, Noise_Mean float64, Noise_Stddev float64) (*CausalSampler, error) {
-	ns, err := NewNoiseSampler(ctx, Noise_Mean, Noise_Stddev)
+// EmpiricalNoise samples by inverse-CDF interpolation over a fixed quantile table.
+type EmpiricalNoise struct {
+	Quantiles []float64 // Quantiles[i] is the value at percentile i/(len-1)
+}
+
+func NewEmpiricalNoise(quantiles []float64) (*EmpiricalNoise, error) {
+	if len(quantiles) < 2 {
+		return nil, errors.New("empirical noise needs at least 2 quantile points")
+	}
+	return &EmpiricalNoise{Quantiles: quantiles}, nil
+}
+
+func (e *EmpiricalNoise) Rand(ctx context.Context) float64 {
+	pos := rand.Float64() * float64(len(e.Quantiles)-1)
+	i := int(pos)
+	if i >= len(e.Quantiles)-1 {
+		return e.Quantiles[len(e.Quantiles)-1]
+	}
+	frac := pos - float64(i)
+	return e.Quantiles[i] + frac*(e.Quantiles[i+1]-e.Quantiles[i])
+}
+
+// ZeroNoise adds nothing - the causal equation's prediction is used as-is.
+type ZeroNoise struct{}
+
+func (ZeroNoise) Rand(ctx context.Context) float64 { return 0 }
+
+// NewNoise builds the configured noise mechanism. Complementary params are ignored by
+// mechanisms that don't use them (e.g. "none").
+func NewNoise(ctx context.Context, mechanism string, Mean float64, Stddev float64, Quantiles []float64) (Noise, error) {
+	switch mechanism {
+	case "gaussian":
+		return NewNoiseSampler(ctx, Mean, Stddev)
+	case "empirical":
+		return NewEmpiricalNoise(Quantiles)
+	case "none":
+		return ZeroNoise{}, nil
+	default:
+		return nil, errors.New("unknown noise mechanism: " + mechanism + ". Valid options are: gaussian, none")
+	}
+}
+
+type CausalSampler struct {
+	CausalEqn func(baggage *CausalBaggage) float64
+	Noise     Noise
+}
+
+func NewCausalSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, NoiseMechanism string, Noise_Mean float64, Noise_Stddev float64, Noise_Qunatiles []float64) (*CausalSampler, error) {
+	n, err := NewNoise(ctx, NoiseMechanism, Noise_Mean, Noise_Stddev, Noise_Qunatiles)
 	if err != nil {
 		return nil, err
 	}
-	return &CausalSampler{CausalEqn: Eqn, Noise: ns}, nil
+	return &CausalSampler{CausalEqn: Eqn, Noise: n}, nil
 }
 
 func (c *CausalSampler) Rand(ctx context.Context) float64 {

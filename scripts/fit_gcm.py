@@ -11,8 +11,13 @@ def parse_args():
   parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
   parser.add_argument('--topology', type=str, required=True, help="Path to topology json file")
   parser.add_argument('--out', type=str, required=True, help="Path and name of where to save the output")
+  parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
 
   return parser.parse_args()
+
+def quantiles(values, n=101):
+  qs = np.linspace(0, 100, n)
+  return [round(float(v), 6) for v in np.percentile(values, qs)]
 
 def clean_data(fname):
   df = pd.read_csv(fname)
@@ -117,7 +122,7 @@ def fit_model(graph, data, concurrent_apis):
   gcm.fit(causal_model, data)
   return causal_model
 
-def get_params(api, causal_model, data, is_concurrent):
+def get_params(api, causal_model, data, is_concurrent, quantile_points):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
@@ -131,6 +136,7 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_model, sigma_model = stats.norm.fit(actual)
     params["mean"] = mu_model
     params["stderr"] = sigma_model
+    params["quantiles"] = quantiles(actual.flatten(), quantile_points)
     return params
 
   if is_concurrent:
@@ -152,6 +158,7 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err
     params["err_stddev"] = sigma_err
+    params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
     return params
 
@@ -169,6 +176,7 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err
     params["err_stddev"] = sigma_err
+    params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
     return params
 
@@ -191,7 +199,7 @@ def main():
     is_concurrent = api_name in concurrent_apis
 
     # For now just look at noise for latency outcomes
-    params = get_params(api_name, causal_model, filtered_data, is_concurrent)
+    params = get_params(api_name, causal_model, filtered_data, is_concurrent, args.quantile_points)
 
     if service_name not in services_info:
       apis = {}

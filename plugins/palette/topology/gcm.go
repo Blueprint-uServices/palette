@@ -31,6 +31,7 @@ type GCMAPIInfo struct {
 	Intercept    float64              `json:"intercept"`
 	ErrMean      float64              `json:"err_mean"`
 	ErrStddev    float64              `json:"err_stddev"`
+	Quantiles    []float64            `json:"quantiles"`
 	Predecessors []GCMPredecessorInfo `json:"predecessors"`
 }
 

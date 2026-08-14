@@ -49,6 +49,13 @@ func validateWorkloadMechanism(mechanism string) error {
 	return nil
 }
 
+func validateNoiseMechanism(mechanism string) error {
+	if mechanism != "gaussian" && mechanism != "none" && mechanism != "empirical" {
+		return errors.New("Unknown noise mechanism: " + mechanism + ". Valid options are: gaussian, none, empirical")
+	}
+	return nil
+}
+
 func cleanup(output_dir string) error {
 	// Cleanup artifacts from any previously existing runs
 	err := os.RemoveAll(output_dir)
@@ -123,11 +130,14 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 	return all_services
 }
 
-func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
+func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
 	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+	if err := validateNoiseMechanism(noise_mechanism); err != nil {
 		return service_names, err
 	}
 
@@ -164,7 +174,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, executionMode, workload_mechanism)
+		err := G.Generate(spec, info, executionMode, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}
@@ -200,11 +210,14 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 
 // CreateCompositeWorkflow generates a workflow specification for a given topology and GCM information,
 // implementing services as PFAs with GCM-based work prediction
-func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string) ([]string, error) {
+func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo *topology.GCMInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
 	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+	if err := validateNoiseMechanism(noise_mechanism); err != nil {
 		return service_names, err
 	}
 
@@ -241,7 +254,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, workload_mechanism)
+		err := G.Generate(spec, info, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}

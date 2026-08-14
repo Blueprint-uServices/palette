@@ -5,9 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 )
 
-func FitGCM(topo_file string, csv_data_file string, output_file string) error {
+func FitGCM(topo_file string, csv_data_file string, output_file string, quantilePoints int) error {
 	path, err := os.Getwd()
 	if err != nil {
 		return err
@@ -18,7 +19,7 @@ func FitGCM(topo_file string, csv_data_file string, output_file string) error {
 	ofp := filepath.Join(path, output_file)
 	script_p := filepath.Join(path, "../../../scripts/fit_gcm.py")
 
-	cmd := exec.Command("python", script_p, "--topology", tfp, "--causal_data", csv_df_p, "--out", ofp)
+	cmd := exec.Command("python", script_p, "--topology", tfp, "--causal_data", csv_df_p, "--out", ofp, "--quantile_points", strconv.Itoa(quantilePoints))
 	log.Println(cmd.String())
 
 	out, err := cmd.CombinedOutput()
