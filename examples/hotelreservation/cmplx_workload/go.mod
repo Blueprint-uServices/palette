@@ -1,6 +1,6 @@
 module github.com/blueprint-uservices/blueprint/examples/dsb_hotel/cmplx_workload
 
-go 1.22.1
+go 1.25.0
 
 replace github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workflow => ../workflow
 

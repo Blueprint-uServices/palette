@@ -1,12 +1,12 @@
 module github.com/blueprint-uservices/blueprint/examples/dsb_hotel/wiring
 
-go 1.22.0
+go 1.25.0
 
-toolchain go1.22.1
+toolchain go1.25.0
 
-require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20250528164249-772aced0559e
+require github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20260810164039-83c6feca6c74
 
-require github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250528164249-772aced0559e
+require github.com/blueprint-uservices/blueprint/plugins v0.0.0-20260810164039-83c6feca6c74
 
 require github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workflow v0.0.0
 
@@ -17,7 +17,7 @@ require github.com/blueprint-uservices/blueprint/examples/dsb_hotel/tests v0.0.0
 require github.com/blueprint-uservices/blueprint/examples/dsb_hotel/cmplx_workload v0.0.0
 
 require (
-	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20250528164249-772aced0559e // indirect
+	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20260810164039-83c6feca6c74 // indirect
 	github.com/bradfitz/gomemcache v0.0.0-20230905024940-24af94b03874 // indirect
 	github.com/go-logr/logr v1.4.1 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
