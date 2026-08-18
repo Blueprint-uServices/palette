@@ -28,13 +28,13 @@ def clean_data(fname):
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
 
+  base_cols = [col for col in df.columns if not col.endswith("_call_latency")]
   # Add the columns indicating an api was called
-  original_cols = df.columns
-  for col in original_cols:
+  for col in base_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
 
   # Rename other columns to latency
-  rename_map = {col: f"{col}_latency" for col in original_cols}
+  rename_map = {col: f"{col}_latency" for col in base_cols}
   df.rename(columns=rename_map, inplace=True)
 
   # Set cells with no value to 0 because graphical causal model

@@ -223,6 +223,13 @@ type CausalData struct {
 type TopologyGenerator struct {
 	Stats      *SystemStats
 	CausalData *CausalData
+
+	// RPCOverheadUs is an estimate, in microseconds, of the network and
+	// serialization cost of one remote call. It is only consulted for calls
+	// whose traces carry no client span - where one exists, the caller's wait is
+	// measured rather than estimated. Zero leaves call latency equal to the
+	// callee's own duration.
+	RPCOverheadUs uint64
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -278,12 +285,15 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			procMap[pname] = sanitizeServiceName(proc.ServiceName)
 		}
 
+		// Drop the client half of each RPC and keep what its caller observed.
+		spans, call_latency := resolveCallLatencies(t.Spans, procMap, tg.RPCOverheadUs)
+
 		span_map := make(map[string]Span)
-		for _, span := range t.Spans {
+		for _, span := range spans {
 			span_map[span.SpanID] = span
 		}
 
-		span_graph := buildGraph(t.Spans)
+		span_graph := buildGraph(spans)
 		for spanid, children := range span_graph {
 			span := span_map[spanid]
 			children_spans := []Span{}
@@ -294,7 +304,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		}
 
 		// Parse rows for causal data
-		for _, span := range t.Spans {
+		for _, span := range spans {
 			op := sanitizeOpName(span.OperationName)
 
 			tg.CausalData.Mux.Lock()
@@ -307,6 +317,10 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			col := CSVCol{Name: op, Value: span_map[span.SpanID].Duration}
 			tg.CausalData.Rows[t.TraceID].Cols[op] = col
 			tg.CausalData.ColNames[op] = true
+
+			call_col := op + "_call_latency"
+			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: call_latency[span.SpanID]}
+			tg.CausalData.ColNames[call_col] = true
 			tg.CausalData.Mux.Unlock()
 		}
 	}

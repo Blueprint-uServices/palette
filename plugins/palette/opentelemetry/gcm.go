@@ -25,7 +25,7 @@ func generateSimpleCausalGraph(api *topology.API, serviceName string) {
 		start_node.Links = append(start_node.Links, prob_link)
 
 		call_node := topology.CausalNode{}
-		call_node.Name = outcall.ID + "_latency"
+		call_node.Name = outcall.ID + "_call_latency"
 		call_node.Service = serviceName
 
 		prob_call_link := topology.LinkInfo{}
