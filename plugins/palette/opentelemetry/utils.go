@@ -83,6 +83,65 @@ func isClientSpan(s Span, kids []string, svcOf map[string]string) bool {
 	return true
 }
 
+// maxIncompleteShare caps how much of a trace set may be discarded as
+// incomplete before parsing gives up rather than modelling what is left.
+// TODO: make this a user configurable option
+const maxIncompleteShare = 0.05
+
+// spanServices maps each span id in a trace to the service that recorded it.
+func spanServices(t Trace) map[string]string {
+	svcOf := make(map[string]string, len(t.Spans))
+	for _, s := range t.Spans {
+		svcOf[s.SpanID] = sanitizeServiceName(t.Processes[s.Process].ServiceName)
+	}
+	return svcOf
+}
+
+// rpcClientOps collects the operation names seen acting as the client half of a
+// remote call anywhere in a file.
+func rpcClientOps(traces []Trace) map[string]bool {
+	ops := make(map[string]bool)
+	for _, t := range traces {
+		svcOf := spanServices(t)
+		children := buildGraph(t.Spans)
+		for _, s := range t.Spans {
+			if isClientSpan(s, children[s.SpanID], svcOf) {
+				ops[s.OperationName] = true
+			}
+		}
+	}
+	return ops
+}
+
+// incompleteTrace reports whether a trace is missing a span it should contain.
+//
+// The evidence is a span shaped like a client span - a child running in its
+// parent's service - that has no child of its own, for an operation rpcClientOps
+// saw completing calls elsewhere. The client span is proof the call was made, so
+// the callee's absence is collection loss rather than a branch not taken; that
+// distinction is what keeps this from discarding the rare paths a PFA needs.
+//
+// Such a trace has to go rather than be repaired: left in, isClientSpan declines
+// to collapse the stranded client span, and it survives into the topology as a
+// service API of its own.
+func incompleteTrace(t Trace, rpcOps map[string]bool) bool {
+	svcOf := spanServices(t)
+	children := buildGraph(t.Spans)
+	for _, s := range t.Spans {
+		if len(children[s.SpanID]) > 0 || !rpcOps[s.OperationName] {
+			continue
+		}
+		parentID, ok := childOfParent(s)
+		if !ok {
+			continue
+		}
+		if svcOf[parentID] == svcOf[s.SpanID] {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveCallLatencies determines, for every span, how long its caller waited for
 // it, and removes the client half of each RPC.
 //

@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"encoding/csv"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
@@ -230,6 +232,11 @@ type TopologyGenerator struct {
 	// measured rather than estimated. Zero leaves call latency equal to the
 	// callee's own duration.
 	RPCOverheadUs uint64
+
+	// Traces read, and traces discarded as incomplete, totalled across every
+	// file. Files are parsed concurrently, hence the atomics.
+	TracesSeen    atomic.Int64
+	TracesDropped atomic.Int64
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -279,7 +286,15 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 }
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
+	rpcOps := rpcClientOps(tf.Traces)
+
 	for _, t := range tf.Traces {
+		tg.TracesSeen.Add(1)
+		if incompleteTrace(t, rpcOps) {
+			tg.TracesDropped.Add(1)
+			continue
+		}
+
 		procMap := make(map[string]string)
 		for pname, proc := range t.Processes {
 			procMap[pname] = sanitizeServiceName(proc.ServiceName)
@@ -363,6 +378,22 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 
 	close(ch)
 	wg.Wait()
+
+	// Discarding traces silently would let a collection problem pass for a
+	// modelling result, so report the rate even when it is small - and refuse
+	// to go on once enough is missing to bias what is left.
+	//
+	// The share is measured over the whole trace dataset
+	if dropped := tg.TracesDropped.Load(); dropped > 0 {
+		seen := tg.TracesSeen.Load()
+		share := float64(dropped) / float64(seen)
+		log.Printf("dropped %d of %d traces (%.2f%%) as incomplete: a call was made "+
+			"whose callee span is missing", dropped, seen, 100*share)
+		if share > maxIncompleteShare {
+			return fmt.Errorf("discarded %.1f%% of traces as incomplete, above the %.0f%% limit; "+
+				"what is left is no longer a fair sample of the system", 100*share, 100*maxIncompleteShare)
+		}
+	}
 	return nil
 }
 
