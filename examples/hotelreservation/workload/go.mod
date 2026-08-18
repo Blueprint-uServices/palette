@@ -1,6 +1,6 @@
 module github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workload
 
-go 1.21
+go 1.25.0
 
 replace github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workflow => ../workflow
 
