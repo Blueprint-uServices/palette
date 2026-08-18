@@ -223,14 +223,14 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
-		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
 	}
 	{{end}}
 	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur / 1e3))
+	baggage.Set("exec", float64(api_dur) / 1e3)
 	ctx = gcm.SetBaggage(ctx, baggage)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	{{- if eq $mechanism "mmul" }}
@@ -256,8 +256,8 @@ var normal_model_template = `
 `
 
 var lreg_model_template = `
-	noise_mean_{{.Name}} := {{.Mean}}
-	noise_std_{{.Name}} := {{.Std}}
+	noise_mean_{{.Name}} := {{formatFloat .Mean}}
+	noise_std_{{.Name}} := {{formatFloat .Std}}
 	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
