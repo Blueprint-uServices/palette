@@ -10,6 +10,9 @@ use (
 	./examples/twoservice_simple/wiring
 	./examples/twoservice_simple/workloadgen
 	./examples/hotelreservation/wiring
+	./examples/hotelreservation/workflow
+	./examples/hotelreservation/workload
+	./examples/hotelreservation/cmplx_workload
   	./examples/uber/wiring
 	./examples/threeservice/wiring
 	./examples/hotrod/wiring
