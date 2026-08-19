@@ -191,8 +191,14 @@ func New_{{.Name}} (ctx context.Context, service {{.Imports.NameOf .Service.User
 {{$receiver := .Name -}}
 {{range $_, $f := .Service.Methods}}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}, causalbaggage map[string]float64) ({{RetVarsAndTypes $f "err error"}}) {
-	gcm_causal_bag := &gcm.CausalBaggage{}
-	gcm_causal_bag.Context = causalbaggage
+	// An empty map does not survive every transport: protobuf encodes an empty
+	// map<string,double> as an absent field, so gRPC delivers nil here where HTTP
+	// delivers an allocated empty map. Assigning nil straight through leaves a
+	// baggage whose first Set panics, so allocate when nothing arrived.
+	gcm_causal_bag := gcm.NewCausalBaggage()
+	if causalbaggage != nil {
+		gcm_causal_bag.Context = causalbaggage
+	}
 	ctx = gcm.SetBaggage(ctx, gcm_causal_bag)
 	return handler.Service.{{$f.Name}}({{ArgVars $f "ctx"}})
 }
