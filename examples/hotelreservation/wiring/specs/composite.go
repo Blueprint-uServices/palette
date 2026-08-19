@@ -2,6 +2,7 @@ package specs
 
 import (
 	"flag"
+	"github.com/blueprint-uservices/blueprint/plugins/grpc"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -39,10 +40,11 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 			// traces. InstrumentWithoutClientSpans keeps entryService's own
 			// server-side span and drops only that one.
 			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+			http.Deploy(spec, serviceName)
 		} else {
 			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
+			grpc.Deploy(spec, serviceName)
 		}
-		http.Deploy(spec, serviceName)
 		goproc.Deploy(spec, serviceName)
 		return linuxcontainer.Deploy(spec, serviceName)
 	}
