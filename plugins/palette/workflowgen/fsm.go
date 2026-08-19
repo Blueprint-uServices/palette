@@ -148,7 +148,7 @@ import (
 	{{- if eq .WorkloadMechanism "mmul"}}
 	"github.com/blueprint-uservices/palette/runtime/mmul"
 	{{- end}}
-	{{- if eq .WorkloadMechanism "sleep"}}
+	{{- if or (eq .WorkloadMechanism "sleep") (eq .WorkloadMechanism "sleep-ticker")}}
 	"time"
 	{{- end}}
 )
@@ -183,7 +183,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
     {{range $_, $c := $f.Configs}}
 	{{- if eq $mechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
-	{{- else if eq $mechanism "sleep" }}
+	{{- else if or (eq $mechanism "sleep") (eq $mechanism "sleep-ticker") }}
 	time.Sleep(time.Millisecond * time.Duration({{$c.Time}}))
 	{{- end }}
 	{{end -}}

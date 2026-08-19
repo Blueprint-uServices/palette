@@ -44,8 +44,8 @@ func SetExecutionMode(mode string) error {
 }
 
 func validateWorkloadMechanism(mechanism string) error {
-	if mechanism != "mmul" && mechanism != "sleep" {
-		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep")
+	if mechanism != "mmul" && mechanism != "sleep" && mechanism != "sleep-ticker" {
+		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep, sleep-ticker")
 	}
 	return nil
 }
@@ -157,7 +157,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 		}
 		slog.Info("MMulBenchmark file generation complete")
 
-	} else if workload_mechanism == "sleep" {
+	} else if workload_mechanism == "sleep" || workload_mechanism == "sleep-ticker" {
 		B, err = benchmark.NewSleepBenchmark()
 		if err != nil {
 			return service_names, err
@@ -237,7 +237,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 		}
 		slog.Info("MMulBenchmark file generation complete")
 
-	} else if workload_mechanism == "sleep" {
+	} else if workload_mechanism == "sleep" || workload_mechanism == "sleep-ticker" {
 		B, err = benchmark.NewSleepBenchmark()
 		if err != nil {
 			return service_names, err
@@ -312,7 +312,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		}
 		slog.Info("MMulBenchmark file generation complete")
 
-	} else if workload_mechanism == "sleep" {
+	} else if workload_mechanism == "sleep" || workload_mechanism == "sleep-ticker" {
 		B, err = benchmark.NewSleepBenchmark()
 		if err != nil {
 			return service_names, err

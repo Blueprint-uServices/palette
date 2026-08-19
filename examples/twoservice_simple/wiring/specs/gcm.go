@@ -15,7 +15,7 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
-var workload_mechanism = flag.String("work_mech", "mmul", "Mechanism to use for workload (mmul/sleep)")
+var workload_mechanism = flag.String("work_mech", "mmul", "Mechanism to use for workload (mmul/sleep/sleep-ticker)")
 var noise_mechanism = flag.String("noise_mech", "gaussian", "Mechanism to use for causal sampler noise (gaussian/none)")
 
 var GCM = cmdbuilder.SpecOption{

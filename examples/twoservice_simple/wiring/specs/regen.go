@@ -17,7 +17,7 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
-var workload_mechanism_regen = flag.String("work_mech_reg", "mmul", "Mechanism to use for workload (mmul/sleep)")
+var workload_mechanism_regen = flag.String("work_mech_reg", "mmul", "Mechanism to use for workload (mmul/sleep/sleep-ticker)")
 
 var Regen = cmdbuilder.SpecOption{
 	Name:        "regen",

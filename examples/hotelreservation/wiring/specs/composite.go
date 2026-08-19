@@ -16,7 +16,7 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
-var workload_mechanism_pfa_gcm = flag.String("work_mech_composite", "mmul", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep)")
+var workload_mechanism_pfa_gcm = flag.String("work_mech_composite", "mmul", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep/sleep-ticker)")
 var noise_mechanism_pfa_gcm = flag.String("noise_mech_composite", "gaussian", "Mechanism to use for causal sampler noise in PFA+GCM mode (gaussian/none)")
 
 var Composite = cmdbuilder.SpecOption{

@@ -69,3 +69,34 @@ func DoWorkSleep(latency float64) {
 		runtime.Gosched()
 	}
 }
+
+// DoWorkSleepTicker blocks for latency microseconds using only the runtime
+// timer, re-arming it against an absolute deadline rather than sleeping a
+// relative amount.
+//
+// This is the alternative to DoWorkSleep's hybrid of halved sleeps and yielding.
+// It never occupies a processor: the goroutine parks on the timer channel and
+// nothing spins. The cost is that it inherits the timer granularity in full, so
+// a target below it comes back late - the very bias DoWorkSleep exists to avoid.
+// Whether that matters is what this mechanism is here to measure.
+//
+// The deadline is captured once and the timer is re-armed from it, so a timer
+// that fires early is corrected rather than compounded; a timer that fires late
+// simply ends the wait. In practice the loop runs a single iteration.
+func DoWorkSleepTicker(latency float64) {
+	if latency < 0 {
+		return
+	}
+	deadline := time.Now().Add(time.Microsecond * time.Duration(int64(latency)))
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for {
+		<-timer.C
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return
+		}
+		// The channel has just been drained, so Reset is safe here.
+		timer.Reset(remaining)
+	}
+}

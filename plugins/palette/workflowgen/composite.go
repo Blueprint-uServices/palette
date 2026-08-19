@@ -232,6 +232,8 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	gcm.DoWorkMMul(sample_work)
 	{{- else if eq $mechanism "sleep" }}
 	gcm.DoWorkSleep(sample_work)
+	{{- else if eq $mechanism "sleep-ticker" }}
+	gcm.DoWorkSleepTicker(sample_work)
 	{{- end }}
 	return res, nil
 }
