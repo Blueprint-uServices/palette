@@ -7,7 +7,6 @@ import (
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 	"github.com/blueprint-uservices/blueprint/plugins/goproc"
-	"github.com/blueprint-uservices/blueprint/plugins/grpc"
 	"github.com/blueprint-uservices/blueprint/plugins/http"
 	"github.com/blueprint-uservices/blueprint/plugins/jaeger"
 	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
@@ -40,15 +39,10 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 			// traces. InstrumentWithoutClientSpans keeps entryService's own
 			// server-side span and drops only that one.
 			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
-			// The workload generator drives the entry service over HTTP, which is
-			// how original.go exposes it too
-			http.Deploy(spec, serviceName)
 		} else {
 			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
-			// original.go deploys every internal service over gRPC. Matching it
-			// keeps the transport itself out of the comparison
-			grpc.Deploy(spec, serviceName)
 		}
+		http.Deploy(spec, serviceName)
 		goproc.Deploy(spec, serviceName)
 		return linuxcontainer.Deploy(spec, serviceName)
 	}
