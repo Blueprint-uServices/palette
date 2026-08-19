@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workflow/hotelreservation"
@@ -15,6 +16,12 @@ var outfile = flag.String("outfile", "stats.csv", "Outfile where individual requ
 var duration = flag.String("duration", "1m", "Duration for which the workload should be run")
 var tput = flag.Int64("tput", 1000, "Desired throughput")
 var target = flag.String("target", "", "Run only this API (SearchHandler/RecommendHandler/UserHandler/ReservationHandler); default runs all, weighted")
+
+// Running one API per measurement window leaves each API measured under
+// whatever state the machine settled into for that window, and that state
+// varies by more than the differences being measured. -targets drives several
+// APIs in a single window so they all see the same conditions.
+var targets = flag.String("targets", "", "Run these APIs together at equal weight (comma-separated); takes precedence over -target")
 
 type ComplexWorkload interface {
 	ImplementsComplexWorkload(ctx context.Context) error
@@ -90,7 +97,24 @@ func (w *complexWldGen) Run(ctx context.Context) error {
 		"UserHandler":        w.RunUserHandler,
 		"ReservationHandler": w.RunReservationHandler,
 	}
-	if *target != "" {
+	if *targets != "" {
+		names := strings.Split(*targets, ",")
+		// The workload is only valid if the proportions sum to exactly 100, so
+		// an uneven split hands the remainder to the first few APIs.
+		share, extra := 100/len(names), 100%len(names)
+		for i, raw := range names {
+			name := strings.TrimSpace(raw)
+			fn, ok := apis[name]
+			if !ok {
+				return fmt.Errorf("unknown target %q", name)
+			}
+			p := share
+			if i < extra {
+				p++
+			}
+			wrk.AddAPI(name, fn, p)
+		}
+	} else if *target != "" {
 		fn, ok := apis[*target]
 		if !ok {
 			return fmt.Errorf("unknown target %q", *target)
