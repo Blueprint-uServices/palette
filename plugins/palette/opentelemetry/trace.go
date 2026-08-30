@@ -28,6 +28,18 @@ type ProcInfo struct {
 	ServiceName string `json:"serviceName"`
 }
 
+// SpanRole is the part a span plays in a remote call
+type SpanRole uint8
+
+const (
+	// RoleWork is a span recording work a service did
+	RoleWork SpanRole = iota
+	// RoleClient is the client half of a remote call whose server span is present
+	RoleClient
+	// RoleStrandedClient is client-shaped span but has no child at all either due to incomplete trace or server side not emitting spans
+	RoleStrandedClient
+)
+
 type Span struct {
 	TraceID       string            `json:"traceId"`
 	SpanID        string            `json:"spanId"`
@@ -37,12 +49,18 @@ type Span struct {
 	Duration      uint64            `json:"duration"`
 	Process       string            `json:"processID"`
 	Logs          []json.RawMessage `json:"logs"` // Logs will be unused
+	Role          SpanRole          `json:"-"`
 }
+
+// Skipped reports whether this span is excluded from modelling
+func (s Span) Skipped() bool { return s.Role == RoleClient }
 
 type Trace struct {
 	Spans     []Span              `json:"spans"`
 	TraceID   string              `json:"traceID"`
 	Processes map[string]ProcInfo `json:"processes"`
+	// Skipped excludes this trace from modelling considerations
+	Skipped bool `json:"-"`
 }
 
 type TracesFile struct {

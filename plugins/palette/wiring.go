@@ -21,8 +21,9 @@ import (
 )
 
 func getSanitizedServiceName(s string) string {
-	s = strings.ReplaceAll(s, "_proc", "")
 	s = strings.ReplaceAll(s, "unknown_service:", "")
+	s = strings.TrimSuffix(s, "_proc")
+	s = strings.TrimSuffix(s, "_process")
 	return s
 }
 
