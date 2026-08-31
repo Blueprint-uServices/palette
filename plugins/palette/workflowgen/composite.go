@@ -123,6 +123,7 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 				newOc.Probability = int(oc.Probability * 100)
 				newOc.ServiceName = v.ServiceName
 				newOc.MsgSize = v.MsgSize
+				newOc.IsLocal = v.IsLocal
 				args.Outcalls = append(args.Outcalls, newOc)
 			}
 		}
@@ -215,7 +216,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	api_start := time.Now()
-	baggage, err := gcm.GetBaggage(ctx)
+	baggage, err := gcm.CopyBaggage(ctx)
 	if err != nil {
 		return []byte{}, err
 	}
@@ -265,7 +266,7 @@ var compositeSeqTemplate = `
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 		duration := time.Since(start).Nanoseconds()
 		if err != nil {
 			return []byte{}, err
@@ -300,7 +301,7 @@ var compositeConcurrentTemplate = `
 		if choice_{{$i}} == 1 {
 			start := time.Now()
 			args_{{$i}} := make([]byte, {{$o.MsgSize}})
-			_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+			_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 			duration := time.Since(start).Nanoseconds()
 			if err != nil {
 				err_chan <- err

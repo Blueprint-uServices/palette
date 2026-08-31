@@ -198,7 +198,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	api_start := time.Now()
-	baggage, err := gcm.GetBaggage(ctx)
+	baggage, err := gcm.CopyBaggage(ctx)
 	if err != nil {
 		return []byte{}, err
 	}
@@ -208,7 +208,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 		duration := time.Since(start).Nanoseconds()
 		if err != nil {
 			return []byte{}, err

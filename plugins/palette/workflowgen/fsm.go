@@ -73,6 +73,7 @@ func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 				new_oc.Probability = int(oc.Probability * 100)
 				new_oc.ServiceName = v.ServiceName
 				new_oc.MsgSize = v.MsgSize
+				new_oc.IsLocal = v.IsLocal
 				args.Outcalls = append(args.Outcalls, new_oc)
 			}
 		}
@@ -220,7 +221,7 @@ var pfaConcurrentTemplate = `
 		rand_num_{{$i}} := rand.Intn(100)
 		if rand_num_{{$i}} < {{$o.Probability}} {
 			args_{{$i}} := make([]byte, {{$o.MsgSize}})
-			_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+			_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 			if err != nil {
 				err_chan <- err
 			}
@@ -242,7 +243,7 @@ var pfaSeqTemplate = `
 	rand_num_{{$i}} := rand.Intn(100)
 	if rand_num_{{$i}} < {{$o.Probability}} {
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 		if err != nil {
 			return []byte{}, err
 		}

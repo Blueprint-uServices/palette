@@ -50,7 +50,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	rand_num_{{$i}} := rand.Intn(100)
 	if rand_num_{{$i}} <= {{$o.Probability}} {
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 		if err != nil {
 			return []byte{}, err
 		}

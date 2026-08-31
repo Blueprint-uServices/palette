@@ -22,6 +22,7 @@ type Outcall struct {
 	ServiceName string
 	APIName     string
 	MsgSize     int64
+	IsLocal     bool
 }
 
 type APIInfo struct {

@@ -191,8 +191,10 @@ func New_{{.Name}} (ctx context.Context, service {{.Imports.NameOf .Service.User
 {{$receiver := .Name -}}
 {{range $_, $f := .Service.Methods}}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}, causalbaggage map[string]float64) ({{RetVarsAndTypes $f "err error"}}) {
-	gcm_causal_bag := &gcm.CausalBaggage{}
-	gcm_causal_bag.Context = causalbaggage
+	gcm_causal_bag := gcm.NewCausalBaggage()
+	for k, v := range causalbaggage {
+		gcm_causal_bag.Set(k, v)
+	}
 	ctx = gcm.SetBaggage(ctx, gcm_causal_bag)
 	return handler.Service.{{$f.Name}}({{ArgVars $f "ctx"}})
 }

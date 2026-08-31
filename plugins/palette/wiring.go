@@ -83,12 +83,17 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 			for _, outcall := range api.Outcalls {
 				has_outcalls = true
 				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
-				dependencies[outcall_service_name] = true
 				o := workflowgen.Outcall{}
 				o.APIName = strings.Title(outcall.APIName)
 				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
+				if outcall_service_name == service_name {
+					// The callee lives in this same service so it's a direct method call
+					o.IsLocal = true
+				} else {
+					dependencies[outcall_service_name] = true
+				}
 				outcalls = append(outcalls, o)
 				outcall_map[outcall.ID] = o
 			}
