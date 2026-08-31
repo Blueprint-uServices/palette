@@ -3,11 +3,14 @@ package gcm
 import (
 	"context"
 	"errors"
+	"maps"
+	"sync"
 )
 
 const CAUSAL_CONTEXT_KEY = "causal_baggage"
 
 type CausalBaggage struct {
+	mu      sync.RWMutex
 	Context map[string]float64
 }
 
@@ -16,14 +19,26 @@ func NewCausalBaggage() *CausalBaggage {
 }
 
 func (c *CausalBaggage) Set(key string, value float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Context[key] = value
 }
 
 func (c *CausalBaggage) Get(key string) float64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if v, ok := c.Context[key]; ok {
 		return v
 	}
 	return 0
+}
+
+func (c *CausalBaggage) Snapshot() map[string]float64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	copied := make(map[string]float64, len(c.Context))
+	maps.Copy(copied, c.Context)
+	return copied
 }
 
 func GetBaggage(ctx context.Context) (*CausalBaggage, error) {
@@ -37,6 +52,22 @@ func GetBaggage(ctx context.Context) (*CausalBaggage, error) {
 		return nil, errors.New("context has an invalid causal baggage")
 	}
 	return baggage, nil
+}
+
+// CopyBaggage returns a copy of the CausalBaggage with the values currently in
+// ctx. Generated API methods use this instead of GetBaggage so that every
+// invocation owns its map.
+//
+// This guards against data races if a service's concurrent PFA state calls its children
+// as local method calls that share one ctx.
+func CopyBaggage(ctx context.Context) (*CausalBaggage, error) {
+	existing, err := GetBaggage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	copied := NewCausalBaggage()
+	copied.Context = existing.Snapshot()
+	return copied, nil
 }
 
 func SetBaggage(ctx context.Context, baggage *CausalBaggage) context.Context {
