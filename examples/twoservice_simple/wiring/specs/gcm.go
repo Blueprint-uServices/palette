@@ -16,6 +16,7 @@ import (
 )
 
 var workload_mechanism = flag.String("work_mech", "mmul", "Mechanism to use for workload (mmul/sleep)")
+var noise_mechanism = flag.String("noise_mech", "gaussian", "Mechanism to use for causal sampler noise (gaussian/none)")
 
 var GCM = cmdbuilder.SpecOption{
 	Name:        "gcm",
@@ -46,7 +47,7 @@ func makeGCMSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateGCMWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism)
+	all_services, err := palette.CreateGCMWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism, *noise_mechanism)
 	if err != nil {
 		return services, err
 	}

@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"encoding/csv"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -11,9 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
+
+// maxIncompleteShare limits how much of a trace set may be discarded as incomplete before parsing raises an error
+// TODO: make this a user configurable option
+const maxIncompleteShare = 0.05
 
 type OutcallStats struct {
 	ServiceName string
@@ -223,6 +229,13 @@ type CausalData struct {
 type TopologyGenerator struct {
 	Stats      *SystemStats
 	CausalData *CausalData
+	// RPCOverheadUs is an estimate, in microseconds, of the network and
+	// serialization cost of one remote call. It is used for calls
+	// whose traces carry no client span. Zero leaves call latency equal to the
+	// callee's own duration.
+	RPCOverheadUs uint64
+	TracesSeen    atomic.Int64
+	TracesDropped atomic.Int64
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -272,30 +285,45 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 }
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
-	for _, t := range tf.Traces {
-		procMap := make(map[string]string)
-		for pname, proc := range t.Processes {
-			procMap[pname] = sanitizeServiceName(proc.ServiceName)
+	analysis := make([]traceAnalysis, len(tf.Traces))
+	for i := range tf.Traces {
+		analysis[i] = analyzeTrace(&tf.Traces[i], tg.RPCOverheadUs)
+	}
+
+	markIncompleteTraces(tf.Traces, rpcClientOps(tf.Traces))
+
+	for i := range tf.Traces {
+		t := &tf.Traces[i]
+		analysis := analysis[i]
+
+		tg.TracesSeen.Add(1)
+		if t.Skipped {
+			tg.TracesDropped.Add(1)
+			continue
 		}
 
-		span_map := make(map[string]Span)
+		span_map := make(map[string]Span, len(t.Spans))
 		for _, span := range t.Spans {
 			span_map[span.SpanID] = span
 		}
 
-		span_graph := buildGraph(t.Spans)
-		for spanid, children := range span_graph {
+		for spanid, children := range analysis.Graph {
 			span := span_map[spanid]
 			children_spans := []Span{}
 			for _, c := range children {
 				children_spans = append(children_spans, span_map[c])
 			}
-			tg.Stats.AddSpan(span, children_spans, procMap)
+			tg.Stats.AddSpan(span, children_spans, analysis.ProcMap)
 		}
 
 		// Parse rows for causal data
 		for _, span := range t.Spans {
-			op := span.OperationName
+			// A skipped span is the caller waiting, not work any service did.
+			if span.Skipped() {
+				continue
+			}
+
+			op := sanitizeOpName(span.OperationName)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]
@@ -307,6 +335,16 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			col := CSVCol{Name: op, Value: span_map[span.SpanID].Duration}
 			tg.CausalData.Rows[t.TraceID].Cols[op] = col
 			tg.CausalData.ColNames[op] = true
+
+			call_col := op + "_call_latency"
+			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: analysis.CallLatency[span.SpanID]}
+			tg.CausalData.ColNames[call_col] = true
+
+			if ov, ok := analysis.Overhead[span.SpanID]; ok {
+				ov_col := op + "_overhead"
+				tg.CausalData.Rows[t.TraceID].Cols[ov_col] = CSVCol{Name: ov_col, Value: ov}
+				tg.CausalData.ColNames[ov_col] = true
+			}
 			tg.CausalData.Mux.Unlock()
 		}
 	}
@@ -349,6 +387,15 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 
 	close(ch)
 	wg.Wait()
+
+	if dropped := tg.TracesDropped.Load(); dropped > 0 {
+		seen := tg.TracesSeen.Load()
+		share := float64(dropped) / float64(seen)
+		log.Printf("dropped %d of %d traces (%.2f%%) as incomplete", dropped, seen, 100*share)
+		if share > maxIncompleteShare {
+			return fmt.Errorf("discarded %.1f%% of traces as incomplete, above the %.0f%% limit", 100*share, 100*maxIncompleteShare)
+		}
+	}
 	return nil
 }
 

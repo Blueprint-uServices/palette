@@ -24,7 +24,7 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 // Generate generates a service implementation combining Probabilistic Finite Automate and Graphical Causal Model pattern.
 // APIs are structured as state machines where each state can have probabilistic transitions.
 // Causal models are utilised to sample the work performed by each state.
-func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string) error {
+func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string, noiseMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -37,7 +37,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
 	}
-	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism}}
+	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
@@ -226,7 +226,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 		return []byte{}, err
 	}
 	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur / 1e3))
+	baggage.Set("exec", float64(api_dur) / 1e3)
 	ctx = gcm.SetBaggage(ctx, baggage)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	{{- if eq $mechanism "mmul" }}
@@ -272,10 +272,10 @@ var compositeSeqTemplate = `
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
-		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
 	}
 	{{end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
@@ -308,7 +308,7 @@ var compositeConcurrentTemplate = `
 				return
 			}
 			called[{{$i}}] = 1
-			latency[{{$i}}] = float64(duration / 1e3)
+			latency[{{$i}}] = float64(duration) / 1e3
 		}
 	}()
 	{{end}}
@@ -321,7 +321,7 @@ var compositeConcurrentTemplate = `
 	{{range $i, $o := .Outcalls -}}
 	outcall_name_{{$i}} := "{{$o.APIName}}"
 	baggage.Set(outcall_name_{{$i}} + "_called", called[{{$i}}])
-	baggage.Set(outcall_name_{{$i}} + "_latency", latency[{{$i}}])
+	baggage.Set(outcall_name_{{$i}} + "_call_latency", latency[{{$i}}])
 	{{end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
 	{{end}}

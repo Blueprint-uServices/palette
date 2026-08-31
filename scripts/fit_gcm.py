@@ -11,8 +11,13 @@ def parse_args():
   parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
   parser.add_argument('--topology', type=str, required=True, help="Path to topology json file")
   parser.add_argument('--out', type=str, required=True, help="Path and name of where to save the output")
+  parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
 
   return parser.parse_args()
+
+def quantiles(values, n=101):
+  qs = np.linspace(0, 100, n)
+  return [round(float(v), 6) for v in np.percentile(values, qs)]
 
 def clean_data(fname):
   df = pd.read_csv(fname)
@@ -23,13 +28,17 @@ def clean_data(fname):
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
 
+  overhead_cols = [col for col in df.columns if col.endswith("_overhead")]
+  overheads = df[overhead_cols].copy()
+  df = df.drop(columns=overhead_cols)
+
+  base_cols = [col for col in df.columns if not col.endswith("_call_latency")]
   # Add the columns indicating an api was called
-  original_cols = df.columns
-  for col in original_cols:
+  for col in base_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
 
   # Rename other columns to latency
-  rename_map = {col: f"{col}_latency" for col in original_cols}
+  rename_map = {col: f"{col}_latency" for col in base_cols}
   df.rename(columns=rename_map, inplace=True)
 
   # Set cells with no value to 0 because graphical causal model
@@ -37,7 +46,22 @@ def clean_data(fname):
   df.fillna(0, inplace=True)
 
   df.to_csv("output.csv", index=False)
-  return df
+  return df, overheads
+
+def fit_overheads(overheads, quantile_points):
+  results = []
+  for col in overheads.columns:
+    values = overheads[col].dropna().to_numpy()
+    if len(values) == 0:
+      continue
+    results.append({
+      "name": col[:-len("_overhead")],
+      "samples": int(len(values)),
+      "mean": float(np.mean(values)),
+      "stddev": float(np.std(values)),
+      "quantiles": quantiles(values, quantile_points),
+    })
+  return results
 
 def parse_causal_graphs(fname):
   graphs = {}
@@ -117,7 +141,7 @@ def fit_model(graph, data, concurrent_apis):
   gcm.fit(causal_model, data)
   return causal_model
 
-def get_params(api, causal_model, data, is_concurrent):
+def get_params(api, causal_model, data, is_concurrent, quantile_points):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
@@ -131,6 +155,7 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_model, sigma_model = stats.norm.fit(actual)
     params["mean"] = mu_model
     params["stderr"] = sigma_model
+    params["quantiles"] = quantiles(actual.flatten(), quantile_points)
     return params
 
   if is_concurrent:
@@ -152,6 +177,7 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err
     params["err_stddev"] = sigma_err
+    params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
     return params
 
@@ -169,13 +195,14 @@ def get_params(api, causal_model, data, is_concurrent):
     mu_err, sigma_err = stats.norm.fit(residuals)
     params["err_mean"] = mu_err
     params["err_stddev"] = sigma_err
+    params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
     return params
 
 def main():
   args = parse_args()
   
-  data = clean_data(args.causal_data)
+  data, overheads = clean_data(args.causal_data)
 
   services_info = {}
   graphs, concurrent_apis = parse_causal_graphs(args.topology)
@@ -191,7 +218,7 @@ def main():
     is_concurrent = api_name in concurrent_apis
 
     # For now just look at noise for latency outcomes
-    params = get_params(api_name, causal_model, filtered_data, is_concurrent)
+    params = get_params(api_name, causal_model, filtered_data, is_concurrent, args.quantile_points)
 
     if service_name not in services_info:
       apis = {}
@@ -201,7 +228,7 @@ def main():
       services_info[service_name][api_name] = params
 
   # Parse services info into data format to be consumed by Go
-  gcm_params = {"services": []}
+  gcm_params = {"services": [], "overheads": fit_overheads(overheads, args.quantile_points)}
   for service_name, apis in services_info.items():
     service = {"name": service_name, "apis": []}
     for api_name, params in apis.items():

@@ -17,7 +17,7 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 	return &GCMGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
-func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string) error {
+func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -29,7 +29,7 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
 	}
-	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism}
+	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
 }
 
@@ -38,6 +38,7 @@ type serviceGCMArgs struct {
 	Info              *topology.GCMServiceInfo
 	ApiInfos          map[string]topology.GCMAPIInfo
 	WorkloadMechanism string
+	NoiseMechanism    string
 }
 
 func (s *serviceGCMArgs) GetMean(name string) (string, error) {
@@ -69,7 +70,7 @@ func (s *serviceGCMArgs) GetStd(name string) (string, error) {
 func (s *serviceGCMArgs) SamplerType(name string) (string, error) {
 	if v, ok := s.ApiInfos[name]; ok {
 		if v.Model == "normal" {
-			return "*gcm.NoiseSampler", nil
+			return "gcm.Noise", nil
 		} else if v.Model == "linear_reg" || v.Model == "concurrent_max" {
 			return "*gcm.CausalSampler", nil
 		}
@@ -78,11 +79,13 @@ func (s *serviceGCMArgs) SamplerType(name string) (string, error) {
 }
 
 type modelArgs struct {
-	Name         string
-	Mean         float64
-	Std          float64
-	Intercept    float64
-	Predecessors []topology.GCMPredecessorInfo
+	Name           string
+	Mean           float64
+	Std            float64
+	Intercept      float64
+	Predecessors   []topology.GCMPredecessorInfo
+	NoiseMechanism string
+	Quantiles      []float64
 }
 
 func (m *modelArgs) PredecessorString(model string) (string, error) {
@@ -123,6 +126,8 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Mean = v.Mean
 			margs.Name = name
 			margs.Std = v.Stddev
+			margs.Quantiles = v.Quantiles
+			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("normalSampler", normal_model_template, &margs)
 		} else if v.Model == "linear_reg" {
 			margs := modelArgs{}
@@ -131,6 +136,8 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
 			margs.Predecessors = v.Predecessors
+			margs.Quantiles = v.Quantiles
+			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("linearRegSampler", lreg_model_template, &margs)
 		} else if v.Model == "concurrent_max" {
 			margs := modelArgs{}
@@ -139,6 +146,8 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
 			margs.Predecessors = v.Predecessors
+			margs.Quantiles = v.Quantiles
+			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("concurrentMaxSampler", concurrent_max_model_template, &margs)
 		}
 	}
@@ -214,14 +223,14 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_latency", float64(duration / 1e3))
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
-		baggage.Set(outcall_name_{{$i}} + "_latency", 0)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
 	}
 	{{end}}
 	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur / 1e3))
+	baggage.Set("exec", float64(api_dur) / 1e3)
 	ctx = gcm.SetBaggage(ctx, baggage)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	{{- if eq $mechanism "mmul" }}
@@ -237,17 +246,19 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 `
 
 var normal_model_template = `
-	mean_{{.Name}} := {{.Mean}}
-	std_{{.Name}} := {{.Std}}
-	work_{{.Name}}, err := gcm.NewNoiseSampler(ctx, mean_{{.Name}}, std_{{.Name}})
+	mean_{{.Name}} := {{formatFloat .Mean}}
+	std_{{.Name}} := {{formatFloat .Std}}
+	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
+	work_{{.Name}}, err := gcm.NewNoise(ctx, "{{.NoiseMechanism}}", mean_{{.Name}}, std_{{.Name}}, quantiles_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
 `
 
 var lreg_model_template = `
-	noise_mean_{{.Name}} := {{.Mean}}
-	noise_std_{{.Name}} := {{.Std}}
+	noise_mean_{{.Name}} := {{formatFloat .Mean}}
+	noise_std_{{.Name}} := {{formatFloat .Std}}
+	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "linear_reg"}}
@@ -255,7 +266,7 @@ var lreg_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
@@ -264,6 +275,7 @@ var lreg_model_template = `
 var concurrent_max_model_template = `
 	noise_mean_{{.Name}} := {{formatFloat .Mean}}
 	noise_std_{{.Name}} := {{formatFloat .Std}}
+	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "concurrent_max"}}
@@ -271,7 +283,7 @@ var concurrent_max_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, noise_mean_{{.Name}}, noise_std_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}})
 	if err != nil {
 		return nil, err
 	}
