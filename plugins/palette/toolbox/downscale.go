@@ -2,14 +2,15 @@ package toolbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
+	"sort"
+	"strings"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
 type CouplingPair struct {
-	Score          int64
+	Score      int64
 	Partition1 *topology.Partition
 	Partition2 *topology.Partition
 }
@@ -28,9 +29,10 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 	for len(tm.Partitions) > int(target) {
 		// TODO: Dont recompute ranking at every iteration
 		couplingRanking := rankCoupling(tm)
+		if len(couplingRanking) == 0 {
+			break
+		}
 		coupling := couplingRanking[0]
-		fmt.Println(coupling.Partition1.Id)
-		fmt.Println(coupling.Partition2.Id)
 		tm.MergePartitions(coupling.Partition1.Id, coupling.Partition2.Id)
 		if len(tm.Partitions) == int(target) {
 			break
@@ -42,29 +44,36 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 }
 
 func compareCoupling(a *CouplingPair, b *CouplingPair) int {
-	if a.Score == b.Score {
-		return 0
-	} else if a.Score <= b.Score {
+	switch {
+	case a.Score > b.Score:
 		return -1
-	} else {
-		return 0
+	case a.Score < b.Score:
+		return 1
+	case a.Partition1.Id != b.Partition1.Id:
+		return strings.Compare(a.Partition1.Id, b.Partition1.Id)
+	default:
+		return strings.Compare(a.Partition2.Id, b.Partition2.Id)
 	}
 }
 
 func rankCoupling(tm *topology.TopologyModifier) []*CouplingPair {
+	partition_ids := make([]string, 0, len(tm.Partitions))
+	for id := range tm.Partitions {
+		partition_ids = append(partition_ids, id)
+	}
+	sort.Strings(partition_ids)
+
 	coupling_list := []*CouplingPair{}
-
-	for _, partition1 := range tm.Partitions {
-		for _, partition2 := range tm.Partitions {
-			if partition1 == partition2 {
-				continue
-			}
-
-			coupling := getCoupling(tm, partition1.Id, partition2.Id)
-			index, _ := slices.BinarySearchFunc(coupling_list, &coupling, compareCoupling)
-			coupling_list = slices.Insert(coupling_list, index, &coupling)
+	for i, partition1_name := range partition_ids {
+		// getCoupling already counts edges in both directions, so each
+		// unordered pair only needs to be visited once.
+		for _, partition2_name := range partition_ids[i+1:] {
+			coupling := getCoupling(tm, partition1_name, partition2_name)
+			coupling_list = append(coupling_list, &coupling)
 		}
 	}
+
+	slices.SortFunc(coupling_list, compareCoupling)
 
 	return coupling_list
 }
@@ -75,13 +84,13 @@ func getCoupling(tm *topology.TopologyModifier, partition1_name string, partitio
 	var score int64 = 0
 	for _, vertex := range partition1.Vertices {
 		for _, edge := range vertex.Outgoing {
-			if edge.DstVertex.Id == partition2_name {
+			if edge.DstVertex.Partition == partition2_name {
 				score++
 			}
 		}
 
 		for _, edge := range vertex.Incoming {
-			if edge.SrcVertex.Id == partition2_name {
+			if edge.SrcVertex.Partition == partition2_name {
 				score++
 			}
 		}
