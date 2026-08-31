@@ -45,9 +45,6 @@ type GCMServiceInfo struct {
 // pooled over its callers
 type GCMOverheadInfo struct {
 	Name      string    `json:"name"`
-	Samples   int       `json:"samples"`
-	Mean      float64   `json:"mean"`
-	Stddev    float64   `json:"stddev"`
 	Quantiles []float64 `json:"quantiles"`
 }
 

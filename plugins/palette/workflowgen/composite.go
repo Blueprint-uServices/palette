@@ -24,7 +24,7 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 // Generate generates a service implementation combining Probabilistic Finite Automate and Graphical Causal Model pattern.
 // APIs are structured as state machines where each state can have probabilistic transitions.
 // Causal models are utilised to sample the work performed by each state.
-func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string, noiseMechanism string) error {
+func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMOverheadInfo, workloadMechanism string, noiseMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -37,7 +37,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
 	}
-	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism}}
+	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism, overheads}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
@@ -124,6 +124,7 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 				newOc.ServiceName = v.ServiceName
 				newOc.MsgSize = v.MsgSize
 				newOc.IsLocal = v.IsLocal
+				newOc.InjectOverhead = v.InjectOverhead
 				args.Outcalls = append(args.Outcalls, newOc)
 			}
 		}
@@ -170,6 +171,8 @@ import (
 	{{- end}}
 	"github.com/blueprint-uservices/palette/runtime/gcm"
 )
+
+var {{.Name}}OverheadTable = {{.OverheadTable}}
 
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
@@ -272,7 +275,7 @@ var compositeSeqTemplate = `
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3{{if $o.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, outcall_name_{{$i}}){{end}})
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
 		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
@@ -320,6 +323,11 @@ var compositeConcurrentTemplate = `
 	}
 	{{range $i, $o := .Outcalls -}}
 	outcall_name_{{$i}} := "{{$o.APIName}}"
+	{{if $o.InjectOverhead -}}
+	if called[{{$i}}] == 1 {
+		latency[{{$i}}] += gcm.SampleOverhead({{$.Receiver}}OverheadTable, outcall_name_{{$i}})
+	}
+	{{end -}}
 	baggage.Set(outcall_name_{{$i}} + "_called", called[{{$i}}])
 	baggage.Set(outcall_name_{{$i}} + "_call_latency", latency[{{$i}}])
 	{{end}}

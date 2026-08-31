@@ -85,6 +85,7 @@ func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 				new_oc.ServiceName = v.ServiceName
 				new_oc.MsgSize = v.MsgSize
 				new_oc.IsLocal = v.IsLocal
+				new_oc.InjectOverhead = v.InjectOverhead
 				args.Outcalls = append(args.Outcalls, new_oc)
 			}
 		}

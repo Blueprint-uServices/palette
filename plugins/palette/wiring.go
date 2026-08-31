@@ -96,6 +96,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
+				o.InjectOverhead = outcall.InjectOverhead
 				if outcall_service_name == service_name {
 					// The callee lives in this same service so it's a direct method call
 					o.IsLocal = true
@@ -180,7 +181,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, executionMode, workload_mechanism, noise_mechanism)
+		err := G.Generate(spec, info, gcmInfo.Overheads, executionMode, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}
@@ -260,7 +261,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, workload_mechanism, noise_mechanism)
+		err := G.Generate(spec, info, gcmInfo.Overheads, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}

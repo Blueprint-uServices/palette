@@ -18,11 +18,12 @@ func NewGenerator(outdir string, packageName string) *Generator {
 }
 
 type Outcall struct {
-	Probability int
-	ServiceName string
-	APIName     string
-	MsgSize     int64
-	IsLocal     bool
+	Probability    int
+	ServiceName    string
+	APIName        string
+	MsgSize        int64
+	IsLocal        bool
+	InjectOverhead bool
 }
 
 type APIInfo struct {

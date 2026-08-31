@@ -3,6 +3,7 @@ package workflowgen
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
@@ -17,7 +18,7 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 	return &GCMGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
-func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
+func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMOverheadInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -29,7 +30,7 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, e
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
 	}
-	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism}
+	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism, overheads}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
 }
 
@@ -39,6 +40,35 @@ type serviceGCMArgs struct {
 	ApiInfos          map[string]topology.GCMAPIInfo
 	WorkloadMechanism string
 	NoiseMechanism    string
+	Overheads         []topology.GCMOverheadInfo
+}
+
+func (s *serviceGCMArgs) OverheadTable() string {
+	entries := make([]topology.GCMOverheadInfo, 0, len(s.Overheads))
+	for _, o := range s.Overheads {
+		// fewer than two points is not a distribution to interpolate over
+		if len(o.Quantiles) >= 2 {
+			entries = append(entries, o)
+		}
+	}
+
+	// sorted so regenerating from the same gcm.json produces the same file
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+
+	var b strings.Builder
+	b.WriteString("map[string][]float64{\n")
+	for _, o := range entries {
+		fmt.Fprintf(&b, "\t%q: {", o.Name)
+		for i, q := range o.Quantiles {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "%v", q)
+		}
+		b.WriteString("},\n")
+	}
+	b.WriteString("}")
+	return b.String()
 }
 
 func (s *serviceGCMArgs) GetMean(name string) (string, error) {
@@ -163,6 +193,8 @@ import (
 	"github.com/blueprint-uservices/palette/runtime/gcm"
 )
 
+var {{.Name}}OverheadTable = {{.OverheadTable}}
+
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte)([]byte, error)
@@ -223,7 +255,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3{{if $o.InjectOverhead}} + gcm.SampleOverhead({{$receiver}}OverheadTable, outcall_name_{{$i}}){{end}})
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
 		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)

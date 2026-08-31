@@ -7,9 +7,11 @@ import (
 )
 
 type Edge struct {
-	Id         string
-	SrcVertex  *Vertex
-	DstVertex  *Vertex
+	Id             string
+	SrcVertex      *Vertex
+	DstVertex      *Vertex
+	InjectOverhead bool
+
 	Properties map[string]float64
 }
 
@@ -116,9 +118,10 @@ func (tm *TopologyModifier) Init() error {
 				dst_vertex := tm.Partitions[outcall.ServiceName].Vertices[outcall.ID]
 
 				edge := Edge{Id: edge_id,
-					SrcVertex:  src_vertex,
-					DstVertex:  dst_vertex,
-					Properties: properties}
+					SrcVertex:      src_vertex,
+					DstVertex:      dst_vertex,
+					InjectOverhead: outcall.InjectOverhead,
+					Properties:     properties}
 
 				// Add outgoing edge to src
 				src_vertex.Outgoing[edge.Id] = &edge
@@ -209,13 +212,26 @@ func (tm *TopologyModifier) MergePartitions(partition1_name string, partition2_n
 		vertices[vertex.Id] = vertex
 	}
 
+	// An edge running between the two partitions stops being a remote call and
+	// becomes a local call, so it is marked for the remote call overhead to be injected back
+	for _, vertex := range vertices {
+		for _, edge := range vertex.Outgoing {
+			if _, ok := vertices[edge.DstVertex.Id]; !ok {
+				continue
+			}
+			if edge.SrcVertex.Partition != edge.DstVertex.Partition {
+				edge.InjectOverhead = true
+			}
+		}
+	}
+
 	for _, vertex := range vertices {
 		vertex.Partition = new_partition_name
 	}
 
 	new_partition := Partition{Id: new_partition_name, Vertices: vertices}
 	tm.Partitions[new_partition.Id] = &new_partition
-	
+
 	delete(tm.Partitions, partition1_name)
 	delete(tm.Partitions, partition2_name)
 }
@@ -284,10 +300,11 @@ func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
 			for _, edge_id := range edge_ids {
 				edge := vertex.Outgoing[edge_id]
 				api.Outcalls = append(api.Outcalls, Outcall{
-					Probability: int(edge.Properties["probability"]),
-					ServiceName: edge.DstVertex.Partition,
-					APIName:     edge.DstVertex.Name,
-					ID:          edge.DstVertex.Id,
+					Probability:    int(edge.Properties["probability"]),
+					ServiceName:    edge.DstVertex.Partition,
+					APIName:        edge.DstVertex.Name,
+					ID:             edge.DstVertex.Id,
+					InjectOverhead: edge.InjectOverhead,
 				})
 			}
 

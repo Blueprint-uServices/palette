@@ -7,10 +7,11 @@ import (
 )
 
 type Outcall struct {
-	Probability int    `json:"probability"`
-	ServiceName string `json:"service"`
-	APIName     string `json:"api"`
-	ID          string `json:"id"`
+	Probability    int    `json:"probability"`
+	ServiceName    string `json:"service"`
+	APIName        string `json:"api"`
+	ID             string `json:"id"`
+	InjectOverhead bool   `json:"inject_overhead,omitempty"`
 }
 
 type API struct {

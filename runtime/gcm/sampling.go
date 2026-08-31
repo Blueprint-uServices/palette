@@ -55,13 +55,25 @@ func NewEmpiricalNoise(quantiles []float64) (*EmpiricalNoise, error) {
 }
 
 func (e *EmpiricalNoise) Rand(ctx context.Context) float64 {
-	pos := rand.Float64() * float64(len(e.Quantiles)-1)
+	return sampleQuantiles(e.Quantiles)
+}
+
+func sampleQuantiles(q []float64) float64 {
+	pos := rand.Float64() * float64(len(q)-1)
 	i := int(pos)
-	if i >= len(e.Quantiles)-1 {
-		return e.Quantiles[len(e.Quantiles)-1]
+	if i >= len(q)-1 {
+		return q[len(q)-1]
 	}
 	frac := pos - float64(i)
-	return e.Quantiles[i] + frac*(e.Quantiles[i+1]-e.Quantiles[i])
+	return q[i] + frac*(q[i+1]-q[i])
+}
+
+func SampleOverhead(tables map[string][]float64, name string) float64 {
+	q, ok := tables[name]
+	if !ok || len(q) < 2 {
+		return 0
+	}
+	return sampleQuantiles(q)
 }
 
 // ZeroNoise adds nothing - the causal equation's prediction is used as-is.
