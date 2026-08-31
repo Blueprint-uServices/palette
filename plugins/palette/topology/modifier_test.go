@@ -16,6 +16,47 @@ func TestMerge(t *testing.T) {
 	tm.PrintGraph()
 }
 
+func TestMergePartitionsAndRegenerate(t *testing.T) {
+	topo, err := topology.ParseTopology("../../../examples/tests/simple_topo.json")
+	require.NoError(t, err)
+	tm, err := topology.NewTopologyModifier(topo)
+	require.NoError(t, err)
+
+	tm.MergePartitions("parent", "child")
+
+	new_topo, err := tm.RegenerateUpdatedTopology()
+	require.NoError(t, err)
+
+	require.Equal(t, 1, len(new_topo.Services))
+	service := new_topo.Services[0]
+	require.Equal(t, "parent_child", service.Name)
+	require.Equal(t, 2, len(service.APIs))
+
+	apis := make(map[string]topology.API)
+	for _, api := range service.APIs {
+		apis[api.ID] = api
+	}
+
+	parent_api, ok := apis["parent_api_id"]
+	require.True(t, ok)
+	require.Equal(t, "parent_api", parent_api.Name)
+	require.Equal(t, 10, parent_api.Calls)
+	require.Equal(t, 1.0, parent_api.Exec)
+	require.Equal(t, 1, len(parent_api.Outcalls))
+	require.Equal(t, "child_api_id", parent_api.Outcalls[0].ID)
+	require.Equal(t, "child_api", parent_api.Outcalls[0].APIName)
+	// The callee now lives in the merged partition - the outcall is local.
+	require.Equal(t, "parent_child", parent_api.Outcalls[0].ServiceName)
+	require.Equal(t, 100, parent_api.Outcalls[0].Probability)
+
+	child_api, ok := apis["child_api_id"]
+	require.True(t, ok)
+	require.Equal(t, "child_api", child_api.Name)
+	require.Equal(t, 100, child_api.Calls)
+	require.Equal(t, 10.0, child_api.Exec)
+	require.Equal(t, 0, len(child_api.Outcalls))
+}
+
 // func TestMerge(t *testing.T) {
 // 	topo, err := topology.ParseTopology("../../../examples/tests/simple_topo.json")
 // 	require.NoError(t, err)
