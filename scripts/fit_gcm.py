@@ -12,6 +12,7 @@ def parse_args():
   parser.add_argument('--topology', type=str, required=True, help="Path to topology json file")
   parser.add_argument('--out', type=str, required=True, help="Path and name of where to save the output")
   parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
+  parser.add_argument('--min_samples', type=int, default=5, help="Rows an API needs before a causal model is fitted for it. Below this, or with more parents than rows, it falls back to its own observed latency distribution. Five is DoWhy's floor: it selects a mechanism by five-fold cross-validation")
 
   return parser.parse_args()
 
@@ -199,12 +200,48 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
 
     return params
 
+def needs_causal_fit(rows, parents, min_samples):
+  """Whether fitting a causal model for an API would tell us anything.
+
+  Three ways it would not. An API with no outcalls has only its own '_called'
+  node feeding its latency, and there is nothing to regress against - get_params
+  returns its observed distribution whatever the fit produced. DoWhy chooses a
+  mechanism by five-fold cross-validation, so fewer rows than folds raises
+  outright. And a regression against more parents than rows is underdetermined:
+  it returns coefficients without complaining, but they carry no information.
+
+  Real trace sets have a long tail of rarely-called APIs, so all three are the
+  common case rather than edge ones.
+  """
+  return parents > 1 and rows >= min_samples and rows > parents
+
+def observed_params(api, data, quantile_points):
+  """The API's own latency distribution, with no causal model behind it.
+
+  What an API gets when the traces do not contain enough of it to fit against
+  its callees. The generated service samples its work from what those traces
+  showed instead of predicting it, which is the same "normal" model an API with
+  a single parent already uses.
+  """
+  actual = data[api + "_latency"].to_numpy()
+  mu, sigma = stats.norm.fit(actual)
+  return {
+    "name": api,
+    "predecessors": [],
+    "model": "normal",
+    "mean": float(mu),
+    "stderr": float(sigma),
+    "quantiles": quantiles(actual, quantile_points),
+  }
+
 def main():
   args = parse_args()
-  
+
   data, overheads = clean_data(args.causal_data)
 
   services_info = {}
+  fitted = 0
+  fell_back = []
   graphs, concurrent_apis = parse_causal_graphs(args.topology)
   for _, val in graphs.items():
     graph = val["graph"]
@@ -213,9 +250,17 @@ def main():
     api_called = api_name + "_called"
     filtered_data = data[data[api_called] != 0]
 
+    parents = len({src for src, dst in graph if dst == api_name + "_latency"})
+    if not needs_causal_fit(len(filtered_data), parents, args.min_samples):
+      fell_back.append((api_name, len(filtered_data), parents))
+      params = observed_params(api_name, filtered_data, args.quantile_points)
+      services_info.setdefault(service_name, {})[api_name] = params
+      continue
+
     # Fit the graphical model to the data
     causal_model = fit_model(graph, filtered_data, concurrent_apis)
     is_concurrent = api_name in concurrent_apis
+    fitted += 1
 
     # For now just look at noise for latency outcomes
     params = get_params(api_name, causal_model, filtered_data, is_concurrent, args.quantile_points)
@@ -226,6 +271,13 @@ def main():
       services_info[service_name] = apis
     else:
       services_info[service_name][api_name] = params
+
+  if fell_back:
+    print(f"fitted {fitted} APIs; {len(fell_back)} use their observed latency instead (no outcalls, or too few traces to regress against)")
+    for api, rows, parents in sorted(fell_back, key=lambda x: x[1])[:10]:
+      print(f"  {api}: {rows} rows, {parents} parents")
+    if len(fell_back) > 10:
+      print(f"  ... and {len(fell_back) - 10} more")
 
   # Parse services info into data format to be consumed by Go
   gcm_params = {"services": [], "overheads": fit_overheads(overheads, args.quantile_points)}
