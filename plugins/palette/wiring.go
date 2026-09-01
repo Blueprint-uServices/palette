@@ -20,11 +20,20 @@ import (
 	"golang.org/x/exp/slog"
 )
 
+// getSanitizedServiceName turns a topology service name into the name Blueprint
+// knows the service by, which is also what its process, container and Docker
+// image are named after.
+//
+// Lowercased because a Docker image tag cannot contain a capital: a service the
+// traces call "Service43" would otherwise reach `docker compose build` as
+// "docker-Service43_ctr" and be rejected. Only the deployment name is folded -
+// the topology keeps its own spelling, and so do the generated Go types, which
+// have to stay exported.
 func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	s = strings.TrimSuffix(s, "_proc")
 	s = strings.TrimSuffix(s, "_process")
-	return s
+	return strings.ToLower(s)
 }
 
 func getAPINameFromCausalNode(s string) string {

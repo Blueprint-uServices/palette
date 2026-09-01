@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
@@ -41,7 +42,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	found := false
 	for _, service := range topo.Services {
-		if service.Name == *entry_service_ptr {
+		if strings.EqualFold(service.Name, *entry_service_ptr) {
 			found = true
 			break
 		}
@@ -69,7 +70,8 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	jaeger_collector := jaeger.Collector(spec, "jaeger")
 
 	applyDefaults := func(serviceName string) string {
-		if serviceName == *entry_service_ptr {
+		// Blueprint folds service names to lower case, the topology does not.
+		if strings.EqualFold(serviceName, *entry_service_ptr) {
 			// The entry service's only caller is the workload generator. A plain
 			// Instrument would also wrap that outgoing call as a client span, and
 			// the generator would then show up as a service of its own in the

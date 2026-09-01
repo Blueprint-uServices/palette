@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
@@ -35,7 +36,7 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	found := false
 	for _, service := range topo.Services {
-		if service.Name == *entry_service_ptr {
+		if strings.EqualFold(service.Name, *entry_service_ptr) {
 			found = true
 			break
 		}
