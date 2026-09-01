@@ -1,0 +1,91 @@
+package specs
+
+import (
+	"flag"
+	"fmt"
+	"log"
+
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/blueprint/plugins/goproc"
+	"github.com/blueprint-uservices/blueprint/plugins/http"
+	"github.com/blueprint-uservices/blueprint/plugins/jaeger"
+	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
+	"github.com/blueprint-uservices/blueprint/plugins/opentelemetry"
+	"github.com/blueprint-uservices/palette/plugins/palette"
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
+)
+
+var workload_mechanism_composite = flag.String("work_mech_composite", "sleep", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep)")
+var noise_mechanism_composite = flag.String("noise_mech_composite", "empirical", "Mechanism to use for causal sampler noise (gaussian/empirical/none)")
+
+var Composite = cmdbuilder.SpecOption{
+	Name:        "composite",
+	Description: "Deploys each service as a PFA state machine with GCM-based work prediction, from the topology named by -topo_file and the model named by -causal_info_file",
+	Build:       makeCompositeSpec,
+}
+
+// Both files have to come from the same run of the process spec, or from a
+// prune and downscale of that run: the causal model names its nodes after the
+// topology's APIs, and a model fitted against a different topology has nothing
+// to attach to.
+func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
+	var services []string
+
+	log.Println("Parsing topology from", *topo_file_ptr)
+	topo, err := topology.ParseTopology(*topo_file_ptr)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Topology has", len(topo.Services), "services")
+
+	found := false
+	for _, service := range topo.Services {
+		if service.Name == *entry_service_ptr {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return services, fmt.Errorf("workload service %q is not in %s; set -entry_service to a service this topology has",
+			*entry_service_ptr, *topo_file_ptr)
+	}
+
+	log.Println("Parsing causal model from", *causal_info_file_ptr)
+	gcmInfo, err := topology.ParseGCMInfo(*causal_info_file_ptr)
+	if err != nil {
+		return services, err
+	}
+
+	log.Println("Creating composite workflow")
+	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow",
+		"github.com/blueprint-uservices/palette/examples/uber/workflow",
+		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Workflow has", len(all_services), "services")
+
+	jaeger_collector := jaeger.Collector(spec, "jaeger")
+
+	applyDefaults := func(serviceName string) string {
+		if serviceName == *entry_service_ptr {
+			// The entry service's only caller is the workload generator. A plain
+			// Instrument would also wrap that outgoing call as a client span, and
+			// the generator would then show up as a service of its own in the
+			// collected traces.
+			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		} else {
+			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
+		}
+		http.Deploy(spec, serviceName)
+		goproc.Deploy(spec, serviceName)
+		return linuxcontainer.Deploy(spec, serviceName)
+	}
+
+	for _, s := range all_services {
+		services = append(services, applyDefaults(s))
+	}
+
+	return services, nil
+}

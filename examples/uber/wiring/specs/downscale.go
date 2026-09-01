@@ -8,6 +8,7 @@ import (
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
 	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/palette/plugins/palette/gcm"
 	"github.com/blueprint-uservices/palette/plugins/palette/toolbox"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
@@ -16,6 +17,10 @@ var ds_topo_in_ptr = flag.String("ds_topo_in", "topology_pruned.json", "Topology
 var ds_topo_out_ptr = flag.String("ds_topo_out", "topology_downscaled.json", "Name of the file to write the downscaled topology to")
 var ds_services_ptr = flag.Int64("ds_services", 256, "Target number of services to downscale to")
 var ds_max_apis_ptr = flag.Int64("ds_max_apis", 500, "Cap on how many APIs one merged service may hold; 0 for no cap. Without a cap the Uber topology collapses almost every API into a single service, which is neither a useful system nor one that compiles")
+var ds_causal_data_file_ptr = flag.String("ds_causal_data_file", "causal_data.csv", "Causal data to fit the downscaled model from, as written by the process spec")
+var ds_causal_info_file_ptr = flag.String("ds_causal_info_file", "causal_info_downscaled.json", "Name of the file to hold the model fitted against the downscaled topology")
+var ds_quantile_points_ptr = flag.Int("ds_quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
+var ds_fit_gcm_ptr = flag.Bool("ds_fit_gcm", true, "Fit the causal model after downscaling. Off leaves just the downscaled topology")
 var ds_entry_service_ptr = flag.String("ds_entry_service", "Service53", "Service whose name the merged service keeps; merging joins names, which cannot be used as a service identity")
 
 var Downscale = cmdbuilder.SpecOption{
@@ -86,6 +91,25 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 		return services, err
 	}
 	log.Println("Wrote downscaled topology to", *ds_topo_out_ptr)
+
+	if !*ds_fit_gcm_ptr {
+		log.Println("Skipping causal model fit, -ds_fit_gcm is off")
+		return services, nil
+	}
+
+	// Fitted against the downscaled topology but from the causal data the
+	// process spec already wrote: merging moves APIs into a shared service
+	// without altering what any of them did, so every column the fit needs is
+	// there and nothing has to be re-derived from the traces.
+	//
+	// A separate file, because the composite spec has to be given a model whose
+	// nodes are named after the topology it is generating from.
+	log.Println("Fitting causal model against the downscaled topology")
+	err = gcm.FitGCM(*ds_topo_out_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Wrote fitted causal model to", *ds_causal_info_file_ptr)
 
 	return services, nil
 }

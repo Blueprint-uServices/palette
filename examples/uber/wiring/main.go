@@ -13,5 +13,6 @@ func main() {
 		specs.Default,
 		specs.Prune,
 		specs.Downscale,
+		specs.Composite,
 	)
 }

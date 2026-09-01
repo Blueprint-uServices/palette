@@ -149,8 +149,21 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		exec += itvl.End - itvl.Start
 	}
 
+	// A child in the same service carrying the same operation name is one span
+	// nested inside another span of the same operation - instrumentation depth,
+	// not a call the system makes. Modelled as an outcall it becomes a method
+	// calling itself. It still counts against exec below, because its time really
+	// was spent inside the parent.
+	isSelf := func(c Span) bool {
+		c_service := procMap[c.Process]
+		return c_service == service_name && apiName(c_service, c.OperationName, qualify) == api_name
+	}
+
 	// Process the outgoing calls
 	for _, c := range children {
+		if isSelf(c) {
+			continue
+		}
 		c_service := procMap[c.Process]
 		child_opname := apiName(c_service, c.OperationName, qualify)
 		oc_id := getOutCallID(c_service, child_opname)
@@ -183,6 +196,11 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	var prev_span *Span
 	var pending_children []string
 	for _, c := range children {
+		// Skipped here as well as above: the PFA names its outcalls, and a state
+		// referring to one that OutCalls does not hold fails at generation.
+		if isSelf(c) {
+			continue
+		}
 		c_service := procMap[c.Process]
 		child_opname := apiName(c_service, c.OperationName, qualify)
 		oc_id := getOutCallID(c_service, child_opname)
@@ -341,7 +359,21 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile, file string) error {
 		}
 
 		for spanid, children := range analysis.Graph {
-			span := span_map[spanid]
+			span, ok := span_map[spanid]
+			if !ok {
+				// A parent id the trace references but does not contain, which
+				// sampling and truncation both produce. buildGraph keys the graph
+				// on whatever a CHILD_OF reference names, so such an id becomes a
+				// key with no span behind it, and reading it back gives a zero
+				// Span: no service, no operation, and a start time of zero against
+				// which every child looks like a gap the width of its own absolute
+				// timestamp. Left in, one such id per trace set collects every
+				// orphan into a nameless service holding an API called _Base whose
+				// exec runs to tens of thousands of years.
+				//
+				// Skipping it makes those children roots, which is what they are.
+				continue
+			}
 			children_spans := []Span{}
 			for _, c := range children {
 				children_spans = append(children_spans, span_map[c])
@@ -454,7 +486,20 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				oc.ID = ootcall.APIName
 				oc.ServiceName = ootcall.ServiceName
 				oc.APIName = ootcall.APIName
+				// Calls per invocation as a percentage, clamped at both ends.
+				//
+				// Above 100 means the callee is invoked several times per
+				// invocation, which an at-most-once outcall cannot express; left
+				// as it is it reaches the generated code as a Bernoulli
+				// probability above one. Below 1 truncates to zero, which deletes
+				// a path the traces did record rather than making it rare.
 				oc.Probability = int(100 * float64(ootcall.Calls) / float64(api.Calls))
+				if oc.Probability > 100 {
+					oc.Probability = 100
+				}
+				if oc.Probability < 1 && ootcall.Calls > 0 {
+					oc.Probability = 1
+				}
 
 				api.Outcalls = append(api.Outcalls, oc)
 			}
