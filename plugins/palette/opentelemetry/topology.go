@@ -247,6 +247,13 @@ type TopologyGenerator struct {
 	TracesDropped   atomic.Int64
 	QualifyAPINames bool
 
+	// DetectClientSpans identifies the client half of a remote call and collapses
+	// it into the callee, so a caller's model is fitted against what it waited
+	// for rather than what the callee worked. On by default. Turn it off for
+	// traces that instrument internal operations, where the structural test
+	// cannot tell a stub from an ordinary nested call; see spanRole.
+	DetectClientSpans bool
+
 	// MaxIncompleteShare is how much of a trace set may be dropped as incomplete
 	// before parsing gives up. The evidence for incompleteness assumes an
 	// operation either always calls out or never does, which real traces break
@@ -264,6 +271,7 @@ func NewTopologyGenerator() *TopologyGenerator {
 		Stats:              &SystemStats{Services: make(map[string]*ServiceStats)},
 		CausalData:         &causal_data,
 		MaxIncompleteShare: defaultMaxIncompleteShare,
+		DetectClientSpans:  true,
 	}
 	return tg
 }
@@ -308,7 +316,7 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile, file string) error {
 	analysis := make([]traceAnalysis, len(tf.Traces))
 	for i := range tf.Traces {
-		analysis[i] = analyzeTrace(&tf.Traces[i], tg.RPCOverheadUs)
+		analysis[i] = analyzeTrace(&tf.Traces[i], tg.RPCOverheadUs, tg.DetectClientSpans)
 	}
 
 	rpcOps := rpcClientOps(tf.Traces)

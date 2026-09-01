@@ -66,8 +66,20 @@ func childOfParent(s Span) (string, bool) {
 	return "", false
 }
 
-// spanRole classifies s by the part it plays in a remote call
-func spanRole(s Span, kids []string, svcOf map[string]string) SpanRole {
+// spanRole classifies s by the part it plays in a remote call.
+//
+// detectClients selects whether the client half of a remote call is identified
+// at all. It can only be identified structurally - a span nested under a
+// same-service parent - which assumes the only reason for such nesting is a
+// client stub. That holds where a trace records nothing but RPC boundaries. A
+// system that instruments its own internal operations breaks it: an ordinary
+// nested function then looks exactly like a stub, and collapsing it deletes a
+// real API and moves its work into the caller.
+//
+// With detection off, no span is a client half and none is stranded: nesting is
+// simply nesting, a same-service child becomes a local call, and call latency
+// falls back to the callee's own duration.
+func spanRole(s Span, kids []string, svcOf map[string]string, detectClients bool) SpanRole {
 	service := svcOf[s.SpanID]
 
 	// A span whose process carries no service name cannot be attributed to
@@ -75,6 +87,10 @@ func spanRole(s Span, kids []string, svcOf map[string]string) SpanRole {
 	// not a service any generated code can hold.
 	if service == "" {
 		return RoleMalformed
+	}
+
+	if !detectClients {
+		return RoleWork
 	}
 
 	// the span has a parent in CHILD_OF reference
@@ -117,7 +133,7 @@ type traceAnalysis struct {
 }
 
 // analyzeTrace classifies every span in a trace, marks the client halves, and measures what each caller observed
-func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
+func analyzeTrace(t *Trace, overheadUs uint64, detectClients bool) traceAnalysis {
 	procMap := make(map[string]string, len(t.Processes))
 	for pname, proc := range t.Processes {
 		procMap[pname] = sanitizeServiceName(proc.ServiceName)
@@ -137,7 +153,7 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 
 	for i := range t.Spans {
 		s := &t.Spans[i]
-		s.Role = spanRole(*s, children[s.SpanID], svcOf)
+		s.Role = spanRole(*s, children[s.SpanID], svcOf, detectClients)
 		if s.Role != RoleClient {
 			continue
 		}

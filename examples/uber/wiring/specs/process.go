@@ -14,6 +14,7 @@ import (
 
 var topo_file_ptr = flag.String("topo_file", "topology.json", "Name of the topology file that will be used")
 var input_files_ptr = flag.String("trace_dirs", "", "Comma-separated trace directories containing json trace files")
+var detect_clients_ptr = flag.Bool("detect_client_spans", false, "Identify the client half of each remote call and collapse it into the callee. Off for the Uber traces: they instrument internal operations, so a nested same-service span is ordinary nesting and cannot be told from a client stub structurally")
 var diagnose_ptr = flag.Bool("diagnose", false, "Report which trace in which file shows each situation the model cannot represent exactly: repeated calls, self calls, stranded client spans, malformed spans, dropped traces and long spans")
 var diagnose_examples_ptr = flag.Int("diagnose_examples", 20, "How many examples of each situation to log before only counting them")
 var long_span_ms_ptr = flag.Uint64("long_span_ms", 5000, "Report spans longer than this, in milliseconds; 0 disables the check")
@@ -40,6 +41,7 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	tg := opentelemetry.NewTopologyGenerator()
 
 	tg.QualifyAPINames = true
+	tg.DetectClientSpans = *detect_clients_ptr
 	tg.MaxIncompleteShare = *max_incomplete_ptr
 
 	if *diagnose_ptr {
