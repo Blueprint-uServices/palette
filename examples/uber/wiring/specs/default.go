@@ -1,6 +1,8 @@
 package specs
 
 import (
+	"flag"
+	"fmt"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -12,24 +14,39 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
+var entry_service_ptr = flag.String("entry_service", "Service53", "Service the generated workload drives, matching -pr_entry_service and -ds_entry_service")
+var workload_mechanism_default = flag.String("work_mech_default", "sleep", "Mechanism to use for workload (mmul/sleep)")
+
 var Default = cmdbuilder.SpecOption{
 	Name:        "default",
-	Description: "Generates a system from the topology file",
+	Description: "Generates a system from the topology file named by -topo_file, which may be the full, pruned or downscaled topology",
 	Build:       makeDefaultSpec,
 }
 
 func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 
-	log.Println("Parsing topology")
+	log.Println("Parsing topology from", *topo_file_ptr)
 	topo, err := topology.ParseTopology(*topo_file_ptr)
 	if err != nil {
 		return services, err
 	}
 	log.Println("Topology has ", len(topo.Services), "services")
 
+	found := false
+	for _, service := range topo.Services {
+		if service.Name == *entry_service_ptr {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return services, fmt.Errorf("workload service %q is not in %s; set -entry_service to a service this topology has",
+			*entry_service_ptr, *topo_file_ptr)
+	}
+
 	log.Println("Creating workflow")
-	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/uber/workflow", "Service618")
+	all_services, err := palette.CreateWorkflow(spec, topo, "./workflow", "workflow", "github.com/blueprint-uservices/palette/examples/uber/workflow", *entry_service_ptr, *workload_mechanism_default)
 	if err != nil {
 		return services, err
 	}

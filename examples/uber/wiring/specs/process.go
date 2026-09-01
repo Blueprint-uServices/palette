@@ -34,6 +34,8 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	tg := opentelemetry.NewTopologyGenerator()
+	
+	tg.QualifyAPINames = true
 
 	dirs := strings.Split(*input_files_ptr, ",")
 	log.Println(dirs)

@@ -3,7 +3,6 @@ package toolbox
 import (
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
@@ -15,7 +14,7 @@ type CouplingPair struct {
 	Partition2 *topology.Partition
 }
 
-func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.Topology, error) {
+func DownscaleTopology(tm *topology.TopologyModifier, target int64, maxAPIs int64) (*topology.Topology, error) {
 	// Return error if user asks to downscale to 0
 	if target == 0 {
 		return nil, errors.New("Can't downscale to 0")
@@ -29,10 +28,10 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 	for len(tm.Partitions) > int(target) {
 		// TODO: Dont recompute ranking at every iteration
 		couplingRanking := rankCoupling(tm)
-		if len(couplingRanking) == 0 {
+		coupling := firstMergeable(couplingRanking, maxAPIs)
+		if coupling == nil {
 			break
 		}
-		coupling := couplingRanking[0]
 		tm.MergePartitions(coupling.Partition1.Id, coupling.Partition2.Id)
 		if len(tm.Partitions) == int(target) {
 			break
@@ -41,6 +40,19 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 
 	return tm.RegenerateUpdatedTopology()
 
+}
+
+func firstMergeable(ranking []*CouplingPair, maxAPIs int64) *CouplingPair {
+	for _, coupling := range ranking {
+		if maxAPIs <= 0 {
+			return coupling
+		}
+		merged := int64(len(coupling.Partition1.Vertices) + len(coupling.Partition2.Vertices))
+		if merged <= maxAPIs {
+			return coupling
+		}
+	}
+	return nil
 }
 
 func compareCoupling(a *CouplingPair, b *CouplingPair) int {
@@ -57,44 +69,29 @@ func compareCoupling(a *CouplingPair, b *CouplingPair) int {
 }
 
 func rankCoupling(tm *topology.TopologyModifier) []*CouplingPair {
-	partition_ids := make([]string, 0, len(tm.Partitions))
-	for id := range tm.Partitions {
-		partition_ids = append(partition_ids, id)
-	}
-	sort.Strings(partition_ids)
-
-	coupling_list := []*CouplingPair{}
-	for i, partition1_name := range partition_ids {
-		// getCoupling already counts edges in both directions, so each
-		// unordered pair only needs to be visited once.
-		for _, partition2_name := range partition_ids[i+1:] {
-			coupling := getCoupling(tm, partition1_name, partition2_name)
-			coupling_list = append(coupling_list, &coupling)
+	scores := make(map[[2]string]int64)
+	for _, edge := range tm.Edges {
+		src, dst := edge.SrcVertex.Partition, edge.DstVertex.Partition
+		if src == dst {
+			continue
 		}
+		// Counted once against the unordered pair
+		if src > dst {
+			src, dst = dst, src
+		}
+		scores[[2]string{src, dst}]++
+	}
+
+	coupling_list := make([]*CouplingPair, 0, len(scores))
+	for pair, score := range scores {
+		coupling_list = append(coupling_list, &CouplingPair{
+			Score:      score,
+			Partition1: tm.Partitions[pair[0]],
+			Partition2: tm.Partitions[pair[1]],
+		})
 	}
 
 	slices.SortFunc(coupling_list, compareCoupling)
 
 	return coupling_list
-}
-
-func getCoupling(tm *topology.TopologyModifier, partition1_name string, partition2_name string) CouplingPair {
-	partition1 := tm.Partitions[partition1_name]
-	partition2 := tm.Partitions[partition2_name]
-	var score int64 = 0
-	for _, vertex := range partition1.Vertices {
-		for _, edge := range vertex.Outgoing {
-			if edge.DstVertex.Partition == partition2_name {
-				score++
-			}
-		}
-
-		for _, edge := range vertex.Incoming {
-			if edge.SrcVertex.Partition == partition2_name {
-				score++
-			}
-		}
-	}
-
-	return CouplingPair{Score: score, Partition1: partition1, Partition2: partition2}
 }
