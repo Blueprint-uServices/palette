@@ -70,6 +70,13 @@ func childOfParent(s Span) (string, bool) {
 func spanRole(s Span, kids []string, svcOf map[string]string) SpanRole {
 	service := svcOf[s.SpanID]
 
+	// A span whose process carries no service name cannot be attributed to
+	// anything. Left in, it becomes an API of a service with no name, which is
+	// not a service any generated code can hold.
+	if service == "" {
+		return RoleMalformed
+	}
+
 	// the span has a parent in CHILD_OF reference
 	parentID, ok := childOfParent(s)
 	if !ok {
@@ -192,10 +199,29 @@ func incompleteTrace(t Trace, rpcOps map[string]bool) bool {
 	return false
 }
 
+// sanitizeIdent replaces everything that cannot appear in a Go identifier with
+// an underscore. Operation names reach codegen as method names, and real traces
+// carry characters that generated code cannot hold: the Uber operations use ::
+// heavily, along with -, braces, brackets and a scattering of punctuation.
+func sanitizeIdent(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
+}
+
 func sanitizeOpName(opname string) string {
+	// Dropping / and . rather than replacing them is kept as it was, so names
+	// already recorded from other trace sets do not shift.
 	s := strings.ReplaceAll(opname, "/", "")
 	s = strings.ReplaceAll(s, ".", "")
-	s = strings.ReplaceAll(s, " ", "_")
+	s = sanitizeIdent(s)
 
 	if s == "" {
 		s = "Base"

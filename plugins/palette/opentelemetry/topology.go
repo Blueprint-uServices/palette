@@ -17,9 +17,9 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
-// maxIncompleteShare limits how much of a trace set may be discarded as incomplete before parsing raises an error
-// TODO: make this a user configurable option
-const maxIncompleteShare = 0.05
+// defaultMaxIncompleteShare limits how much of a trace set may be discarded as
+// incomplete before parsing raises an error. See TopologyGenerator.MaxIncompleteShare.
+const defaultMaxIncompleteShare = 0.05
 
 type OutcallStats struct {
 	ServiceName string
@@ -35,7 +35,9 @@ func apiName(serviceName string, opName string, qualify bool) string {
 	if !qualify {
 		return sanitizeOpName(opName)
 	}
-	return sanitizeServiceName(serviceName) + "_" + sanitizeOpName(opName)
+	// The service half goes through the identifier sanitiser too: it becomes part
+	// of a Go method name here, whereas on its own it only ever names a service.
+	return sanitizeIdent(sanitizeServiceName(serviceName)) + "_" + sanitizeOpName(opName)
 }
 
 type APIStats struct {
@@ -244,13 +246,24 @@ type TopologyGenerator struct {
 	TracesSeen      atomic.Int64
 	TracesDropped   atomic.Int64
 	QualifyAPINames bool
+
+	// MaxIncompleteShare is how much of a trace set may be dropped as incomplete
+	// before parsing gives up. The evidence for incompleteness assumes an
+	// operation either always calls out or never does, which real traces break
+	// with conditional calls, so raise it rather than reading the drops as loss.
+	MaxIncompleteShare float64
+
+	// Diagnostics, when set, reports where the traces contain things the model
+	// cannot represent exactly, down to the file and trace id. Nil disables it.
+	Diagnostics *TraceDiagnostics
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
 	causal_data := CausalData{Rows: make(map[string]CSVRow), ColNames: make(map[string]bool)}
 	tg := &TopologyGenerator{
-		Stats:      &SystemStats{Services: make(map[string]*ServiceStats)},
-		CausalData: &causal_data,
+		Stats:              &SystemStats{Services: make(map[string]*ServiceStats)},
+		CausalData:         &causal_data,
+		MaxIncompleteShare: defaultMaxIncompleteShare,
 	}
 	return tg
 }
@@ -292,13 +305,14 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 	return nil
 }
 
-func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
+func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile, file string) error {
 	analysis := make([]traceAnalysis, len(tf.Traces))
 	for i := range tf.Traces {
 		analysis[i] = analyzeTrace(&tf.Traces[i], tg.RPCOverheadUs)
 	}
 
-	markIncompleteTraces(tf.Traces, rpcClientOps(tf.Traces))
+	rpcOps := rpcClientOps(tf.Traces)
+	markIncompleteTraces(tf.Traces, rpcOps)
 
 	for i := range tf.Traces {
 		t := &tf.Traces[i]
@@ -307,8 +321,11 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		tg.TracesSeen.Add(1)
 		if t.Skipped {
 			tg.TracesDropped.Add(1)
+			tg.diagnoseIncomplete(file, t, analysis, rpcOps)
 			continue
 		}
+
+		tg.diagnose(file, t, analysis)
 
 		span_map := make(map[string]Span, len(t.Spans))
 		for _, span := range t.Spans {
@@ -375,7 +392,7 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 				if err != nil {
 					log.Println(err)
 				}
-				err = tg.ParseTraceFile(tf)
+				err = tg.ParseTraceFile(tf, path)
 				if err != nil {
 					log.Println(err)
 				}
@@ -396,12 +413,14 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	close(ch)
 	wg.Wait()
 
+	tg.Diagnostics.Summary()
+
 	if dropped := tg.TracesDropped.Load(); dropped > 0 {
 		seen := tg.TracesSeen.Load()
 		share := float64(dropped) / float64(seen)
 		log.Printf("dropped %d of %d traces (%.2f%%) as incomplete", dropped, seen, 100*share)
-		if share > maxIncompleteShare {
-			return fmt.Errorf("discarded %.1f%% of traces as incomplete, above the %.0f%% limit", 100*share, 100*maxIncompleteShare)
+		if share > tg.MaxIncompleteShare {
+			return fmt.Errorf("discarded %.1f%% of traces as incomplete, above the %.0f%% limit; raise MaxIncompleteShare if these are conditional calls rather than lost spans", 100*share, 100*tg.MaxIncompleteShare)
 		}
 	}
 	return nil

@@ -38,6 +38,10 @@ const (
 	RoleClient
 	// RoleStrandedClient is client-shaped span but has no child at all either due to incomplete trace or server side not emitting spans
 	RoleStrandedClient
+	// RoleMalformed is a span that cannot be attributed to any service, because
+	// its process carries no service name. Skipped like a client half, so the
+	// tree closes over it rather than gaining a nameless service.
+	RoleMalformed
 )
 
 type Span struct {
@@ -53,7 +57,7 @@ type Span struct {
 }
 
 // Skipped reports whether this span is excluded from modelling
-func (s Span) Skipped() bool { return s.Role == RoleClient }
+func (s Span) Skipped() bool { return s.Role == RoleClient || s.Role == RoleMalformed }
 
 type Trace struct {
 	Spans     []Span              `json:"spans"`

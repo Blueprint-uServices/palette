@@ -14,6 +14,10 @@ import (
 
 var topo_file_ptr = flag.String("topo_file", "topology.json", "Name of the topology file that will be used")
 var input_files_ptr = flag.String("trace_dirs", "", "Comma-separated trace directories containing json trace files")
+var diagnose_ptr = flag.Bool("diagnose", false, "Report which trace in which file shows each situation the model cannot represent exactly: repeated calls, self calls, stranded client spans, malformed spans, dropped traces and long spans")
+var diagnose_examples_ptr = flag.Int("diagnose_examples", 20, "How many examples of each situation to log before only counting them")
+var long_span_ms_ptr = flag.Uint64("long_span_ms", 5000, "Report spans longer than this, in milliseconds; 0 disables the check")
+var max_incomplete_ptr = flag.Float64("max_incomplete", 0.05, "Share of traces that may be dropped as incomplete before parsing gives up. Real traces make calls conditionally, so a leaf where the same operation calls out elsewhere is often a branch not taken rather than a lost span; raise this when that is the case")
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",
@@ -34,8 +38,16 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	tg := opentelemetry.NewTopologyGenerator()
-	
+
 	tg.QualifyAPINames = true
+	tg.MaxIncompleteShare = *max_incomplete_ptr
+
+	if *diagnose_ptr {
+		d := opentelemetry.NewTraceDiagnostics()
+		d.PerScenario = *diagnose_examples_ptr
+		d.LongSpanUs = *long_span_ms_ptr * 1000
+		tg.Diagnostics = d
+	}
 
 	dirs := strings.Split(*input_files_ptr, ",")
 	log.Println(dirs)
