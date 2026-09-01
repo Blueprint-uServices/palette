@@ -153,13 +153,17 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 	}
 }
 
-// rpcClientOps collects operation names seen acting as the client half of a remote call anywhere in a file
+func spanOpKey(t Trace, s Span) string {
+	return sanitizeServiceName(t.Processes[s.Process].ServiceName) + "\x00" + s.OperationName
+}
+
+// rpcClientOps collects the operations seen acting as the client half of a remote call anywhere in a file
 func rpcClientOps(traces []Trace) map[string]bool {
 	ops := make(map[string]bool)
 	for _, t := range traces {
 		for _, s := range t.Spans {
 			if s.Role == RoleClient {
-				ops[s.OperationName] = true
+				ops[spanOpKey(t, s)] = true
 			}
 		}
 	}
@@ -181,7 +185,7 @@ func markIncompleteTraces(traces []Trace, rpcOps map[string]bool) int {
 // incompleteTrace reports whether a trace is missing a span it should contain
 func incompleteTrace(t Trace, rpcOps map[string]bool) bool {
 	for _, s := range t.Spans {
-		if s.Role == RoleStrandedClient && rpcOps[s.OperationName] {
+		if s.Role == RoleStrandedClient && rpcOps[spanOpKey(t, s)] {
 			return true
 		}
 	}
