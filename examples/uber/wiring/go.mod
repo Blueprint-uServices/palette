@@ -3,13 +3,13 @@ module github.com/blueprint-uservices/palette/examples/uber/wiring
 go 1.22.1
 
 require (
-	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20240619221802-d064c5861c1e
-	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20240619221802-d064c5861c1e
+	github.com/blueprint-uservices/blueprint/blueprint v0.0.0-20250528164249-772aced0559e
+	github.com/blueprint-uservices/blueprint/plugins v0.0.0-20250528164249-772aced0559e
 	github.com/blueprint-uservices/palette/plugins v0.0.0
 )
 
 require (
-	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20240405152959-f078915d2306 // indirect
+	github.com/blueprint-uservices/blueprint/runtime v0.0.0-20250528164249-772aced0559e // indirect
 	github.com/blueprint-uservices/palette/runtime v0.0.0 // indirect
 	github.com/go-logr/logr v1.4.1 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
