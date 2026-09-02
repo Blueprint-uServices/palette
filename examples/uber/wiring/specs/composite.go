@@ -59,8 +59,11 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Creating composite workflow")
-	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow",
-		"github.com/blueprint-uservices/palette/examples/uber/workflow",
+	// The module is named "workflow" because that is the package name the
+	// generated code imports by - see ir_dynamicworkflowservice, which builds
+	// every reference as gocode.UserType{Package: PkgName}. A module declaring
+	// any other path leaves those imports unresolvable.
+	all_services, err := palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow",
 		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite)
 	if err != nil {
 		return services, err
