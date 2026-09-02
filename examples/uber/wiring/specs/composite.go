@@ -72,15 +72,29 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	jaeger_collector := jaeger.Collector(spec, "jaeger")
 
+	// Everything the topology describes. The workload generator is returned
+	// alongside these but is not one of them: it drives the system rather than
+	// being part of it, so it is left uninstrumented. Tracing it would add a
+	// service to the traces that the model never described, and its interface is
+	// not the (ctx, []byte) ([]byte, error) shape every generated service has, so
+	// the wrapper written for it does not compile.
+	modelled := make(map[string]bool, len(topo.Services))
+	for _, service := range topo.Services {
+		modelled[strings.ToLower(service.Name)] = true
+	}
+
 	applyDefaults := func(serviceName string) string {
+		switch {
+		case !modelled[strings.ToLower(serviceName)]:
+			// The workload generator: deployed, not traced.
 		// Blueprint folds service names to lower case, the topology does not.
-		if strings.EqualFold(serviceName, *entry_service_ptr) {
+		case strings.EqualFold(serviceName, *entry_service_ptr):
 			// The entry service's only caller is the workload generator. A plain
 			// Instrument would also wrap that outgoing call as a client span, and
 			// the generator would then show up as a service of its own in the
 			// collected traces.
 			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
-		} else {
+		default:
 			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
 		}
 		http.Deploy(spec, serviceName)
