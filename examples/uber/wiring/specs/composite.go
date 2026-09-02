@@ -84,17 +84,14 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	applyDefaults := func(serviceName string) string {
-		switch {
-		case !modelled[strings.ToLower(serviceName)]:
-			// The workload generator: deployed, not traced.
 		// Blueprint folds service names to lower case, the topology does not.
-		case strings.EqualFold(serviceName, *entry_service_ptr):
+		if strings.EqualFold(serviceName, *entry_service_ptr) {
 			// The entry service's only caller is the workload generator. A plain
 			// Instrument would also wrap that outgoing call as a client span, and
 			// the generator would then show up as a service of its own in the
 			// collected traces.
 			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
-		default:
+		} else {
 			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
 		}
 		http.Deploy(spec, serviceName)
@@ -103,6 +100,18 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	for _, s := range all_services {
+		// The workload generator is returned alongside the services but is not one
+		// of them: it drives the system rather than being part of it, and
+		// addWorkloadToSpec has already given it a process of its own. Deploying
+		// it again would put a server in front of a client nothing calls, and that
+		// server does not compile - Palette registers the generator through
+		// addServiceToSpec, so Blueprint believes ImplementsRunWorkload has the
+		// (ctx, []byte) ([]byte, error) shape every generated API has, while the
+		// workloadgen template writes ImplementsRunWorkload(ctx) error.
+		if !modelled[strings.ToLower(s)] {
+			services = append(services, s)
+			continue
+		}
 		services = append(services, applyDefaults(s))
 	}
 
