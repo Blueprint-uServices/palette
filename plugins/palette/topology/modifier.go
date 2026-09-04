@@ -28,6 +28,7 @@ type Vertex struct {
 
 type Partition struct {
 	Id       string
+	FullId   string
 	Vertices map[string]*Vertex
 }
 
@@ -199,8 +200,14 @@ func (tm *TopologyModifier) RemovePartition(partition_id string, connect bool) {
 	delete(tm.Partitions, partition_id)
 }
 
-func (tm *TopologyModifier) MergePartitions(partition1_name string, partition2_name string) {
-	new_partition_name := partition1_name + "_" + partition2_name
+func (tm *TopologyModifier) MergePartitions(
+	partition1_name string,
+	partition1_full_name string,
+	partition2_name string,
+	partition2_full_name string,
+) {
+	new_partition_full_name := partition1_full_name + "_" + partition2_full_name
+	new_partition_name := partition1_name
 
 	// Create vertex map
 	vertices := map[string]*Vertex{}
@@ -229,11 +236,12 @@ func (tm *TopologyModifier) MergePartitions(partition1_name string, partition2_n
 		vertex.Partition = new_partition_name
 	}
 
-	new_partition := Partition{Id: new_partition_name, Vertices: vertices}
-	tm.Partitions[new_partition.Id] = &new_partition
+	new_partition := Partition{Id: new_partition_name, FullId: new_partition_full_name, Vertices: vertices}
 
 	delete(tm.Partitions, partition1_name)
 	delete(tm.Partitions, partition2_name)
+
+	tm.Partitions[new_partition.Id] = &new_partition
 }
 
 func (tm *TopologyModifier) connectParentsChildren(incoming map[string]*Edge,
@@ -280,7 +288,7 @@ func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
 		}
 		sort.Strings(vertex_ids)
 
-		service := Service{Name: partition.Id}
+		service := Service{Name: partition.Id, FullName: partition.FullId}
 		for _, vertex_id := range vertex_ids {
 			vertex := partition.Vertices[vertex_id]
 

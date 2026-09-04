@@ -25,8 +25,9 @@ type API struct {
 }
 
 type Service struct {
-	Name string `json:"name"`
-	APIs []API  `json:"apis"`
+	Name     string `json:"name"`
+	FullName string `json:"full_name"`
+	APIs     []API  `json:"apis"`
 }
 
 type Topology struct {

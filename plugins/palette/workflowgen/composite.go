@@ -28,6 +28,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
+	sargs.FullName = s.FullName
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
@@ -171,6 +172,11 @@ import (
 	{{- end}}
 	"github.com/blueprint-uservices/palette/runtime/gcm"
 )
+
+{{if $.FullName -}}
+// {{$.FullName}}
+{{end -}}
+
 
 var {{.Name}}OverheadTable = {{.OverheadTable}}
 

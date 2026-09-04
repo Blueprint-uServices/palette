@@ -33,7 +33,7 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 			break
 		}
 		coupling := couplingRanking[0]
-		tm.MergePartitions(coupling.Partition1.Id, coupling.Partition2.Id)
+		tm.MergePartitions(coupling.Partition1.Id, coupling.Partition1.FullId, coupling.Partition2.Id, coupling.Partition2.FullId)
 		if len(tm.Partitions) == int(target) {
 			break
 		}

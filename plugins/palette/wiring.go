@@ -129,6 +129,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 		spec.Dependencies = dependencies
 		spec.APIConfigs = api_configs
 		spec.Name = service_name
+		spec.FullName = service.FullName
 		spec.HasOutcalls = has_outcalls
 		spec.HasConcurrentStates = has_concurrent_states
 		spec.HasTransitions = has_transitions
