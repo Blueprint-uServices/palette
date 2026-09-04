@@ -79,6 +79,24 @@ type Interval struct {
 }
 
 func findIntervalGaps(base Interval, children []Interval) []Interval {
+	// A child is only evidence about time spent inside its parent for the part of
+	// it that lies within the parent. Clipping first keeps a child whose clock is
+	// skewed from carving out a gap longer than the span it belongs to, which
+	// would otherwise be counted as execution time the API never spent.
+	clipped := make([]Interval, 0, len(children))
+	for _, iv := range children {
+		if iv.Start < base.Start {
+			iv.Start = base.Start
+		}
+		if iv.End > base.End {
+			iv.End = base.End
+		}
+		if iv.Start < iv.End {
+			clipped = append(clipped, iv)
+		}
+	}
+	children = clipped
+
 	sort.Slice(children, func(i, j int) bool {
 		return children[i].Start < children[j].Start
 	})
