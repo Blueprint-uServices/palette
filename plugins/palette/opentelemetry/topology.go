@@ -152,6 +152,25 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	// Increment the total number of calls
 	api_stats.Calls += 1
 
+	// A call the caller blocked on cannot outlast the caller, so a child whose
+	// span is longer than its parent's is asynchronous: the caller handed the work
+	// off and returned. These traces label such work CHILD_OF rather than
+	// FOLLOWS_FROM, so the reference type does not distinguish it and the durations
+	// have to. Durations are measured on a single host, which is what makes this
+	// test survive the clock skew between services - skew shifts a span's start and
+	// end but cannot stretch how long it took.
+	//
+	// Asynchronous work is dropped here rather than further down, so it counts
+	// neither as an outcall the caller waits for nor as time subtracted from the
+	// caller's own execution.
+	synchronous := make([]Span, 0, len(children))
+	for _, c := range children {
+		if c.Duration <= span.Duration {
+			synchronous = append(synchronous, c)
+		}
+	}
+	children = synchronous
+
 	// Calculate operation standalone execution time
 	end_time := span.StartTime + span.Duration
 	itvl := Interval{Start: span.StartTime, End: end_time}
