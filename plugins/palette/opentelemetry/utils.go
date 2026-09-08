@@ -155,10 +155,24 @@ func incompleteTrace(t Trace, networkCallOps map[string]bool) bool {
 	return false
 }
 
+func sanitizeIdent(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
+}
+
 func sanitizeOpName(opname string) string {
 	s := strings.ReplaceAll(opname, "/", "")
 	s = strings.ReplaceAll(s, ".", "")
 	s = strings.ReplaceAll(s, " ", "_")
+	s = sanitizeIdent(s)
 
 	if s == "" {
 		s = "Base"
