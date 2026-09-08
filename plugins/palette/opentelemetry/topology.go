@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
@@ -238,7 +239,12 @@ type TopologyGenerator struct {
 	// callee's own duration.
 	NetworkOverheadUs uint64
 	TracesSeen        atomic.Int64
-	TracesDropped     atomic.Int64
+	// MaxFilteredShare is the share of traces that may be filtered out before
+	// parsing raises an error.
+	MaxFilteredShare float64
+	// filtered holds the id of every excluded trace.
+	filteredMux sync.Mutex
+	filtered    []string
 	// QualifyAPINames prefixes every API with the service that exposes it.
 	QualifyAPINames bool
 }
@@ -246,8 +252,9 @@ type TopologyGenerator struct {
 func NewTopologyGenerator() *TopologyGenerator {
 	causal_data := CausalData{Rows: make(map[string]CSVRow), ColNames: make(map[string]bool)}
 	tg := &TopologyGenerator{
-		Stats:      &SystemStats{Services: make(map[string]*ServiceStats)},
-		CausalData: &causal_data,
+		Stats:            &SystemStats{Services: make(map[string]*ServiceStats)},
+		CausalData:       &causal_data,
+		MaxFilteredShare: defaultMaxFilteredShare,
 	}
 	return tg
 }
@@ -295,7 +302,8 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		analysis[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
 	}
 
-	markIncompleteTraces(tf.Traces, networkCallOps(tf.Traces))
+	// After the analysis, because one of the checks reads the roles it assigns.
+	markUnusableTraces(tf.Traces)
 
 	for i := range tf.Traces {
 		t := &tf.Traces[i]
@@ -303,7 +311,9 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 		tg.TracesSeen.Add(1)
 		if t.Skipped {
-			tg.TracesDropped.Add(1)
+			tg.filteredMux.Lock()
+			tg.filtered = append(tg.filtered, t.TraceID)
+			tg.filteredMux.Unlock()
 			continue
 		}
 
@@ -357,6 +367,25 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 	return nil
 }
 
+// FilterReport returns the id of every trace excluded from this parse.
+func (tg *TopologyGenerator) FilterReport() []string {
+	tg.filteredMux.Lock()
+	defer tg.filteredMux.Unlock()
+
+	dropped := make([]string, len(tg.filtered))
+	copy(dropped, tg.filtered)
+	sort.Strings(dropped)
+	return dropped
+}
+
+func (tg *TopologyGenerator) WriteFilterReport(fname string) error {
+	blob, err := json.MarshalIndent(tg.FilterReport(), "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(fname, append(blob, '\n'), 0644)
+}
+
 func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	var wg sync.WaitGroup
 	ch := make(chan string)
@@ -393,12 +422,14 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	close(ch)
 	wg.Wait()
 
-	if dropped := tg.TracesDropped.Load(); dropped > 0 {
+	if dropped := len(tg.FilterReport()); dropped > 0 {
 		seen := tg.TracesSeen.Load()
 		share := float64(dropped) / float64(seen)
-		log.Printf("dropped %d of %d traces (%.2f%%) as incomplete", dropped, seen, 100*share)
-		if share > maxIncompleteShare {
-			return fmt.Errorf("discarded %.1f%% of traces as incomplete, above the %.0f%% limit", 100*share, 100*maxIncompleteShare)
+		log.Printf("filtered out %d of %d traces (%.2f%%)", dropped, seen, 100*share)
+		if share > tg.MaxFilteredShare {
+			return fmt.Errorf("filtered out %.1f%% of traces, above the %.1f%% limit; "+
+				"raise -max_filtered_share if the dump is known to be this incomplete",
+				100*share, 100*tg.MaxFilteredShare)
 		}
 	}
 	return nil
