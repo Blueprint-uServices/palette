@@ -6,6 +6,11 @@ import json
 import dowhy.gcm as gcm
 import scipy.stats as stats
 
+from dowhy.graph import get_ordered_predecessors as _dowhy_order
+
+def ordered_predecessors(graph, node):
+  return _dowhy_order(graph, node)
+
 def parse_args():
   parser = argparse.ArgumentParser(usage="python fit_gcm --causal_data data.csv --topology topology.json")
   parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
@@ -123,7 +128,7 @@ def fit_model(graph, data, concurrent_apis):
   gcm.auto.assign_causal_mechanisms(causal_model, data)
 
   for node in causal_model.graph.nodes:
-    predecessors = list(causal_model.graph.predecessors(node))
+    predecessors = ordered_predecessors(causal_model.graph, node)
     if len(predecessors) == 0:
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
@@ -145,7 +150,7 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
   mechanism = causal_model.causal_mechanism(target_outcome)
-  parents = list(causal_model.graph.predecessors(target_outcome))
+  parents = ordered_predecessors(causal_model.graph, target_outcome)
   inputs = data[parents].to_numpy()
   actual = data[target_outcome].to_numpy()
   actual = actual.reshape((actual.shape[0], 1))
