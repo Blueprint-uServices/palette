@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"math/rand"
 
 	"gonum.org/v1/gonum/stat/distuv"
@@ -21,6 +22,26 @@ func (b *BernoulliSampler) Rand(ctx context.Context) float64 {
 	// Hypothetically this could get the baggage from the context to do something
 	// but unsure if the Bernoulli sampler needs this at all
 	return b.Dist.Rand()
+}
+
+type CountSampler struct {
+	Whole     int
+	Remainder distuv.Bernoulli
+}
+
+func NewCountSampler(ctx context.Context, Mean float64) (*CountSampler, error) {
+	if Mean < 1 {
+		Mean = 1
+	}
+	whole := math.Floor(Mean)
+	return &CountSampler{
+		Whole:     int(whole),
+		Remainder: distuv.Bernoulli{P: Mean - whole},
+	}, nil
+}
+
+func (c *CountSampler) Rand(ctx context.Context) int {
+	return c.Whole + int(c.Remainder.Rand())
 }
 
 // NoiseSampler samples from the learned Noise distribution

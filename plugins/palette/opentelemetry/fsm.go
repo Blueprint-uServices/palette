@@ -34,6 +34,7 @@ type StateStats struct {
 	Count            int64
 	TransitionCounts map[string]int64
 	IndividualCounts map[string]int64
+	VisitCounts      map[string]int64
 }
 
 type FSM struct {
@@ -46,8 +47,16 @@ func newFSM() *FSM {
 	fsm := &FSM{States: make(map[string]*APIState), SStats: make(map[string]*StateStats),
 		Renamed: make(map[string]string)}
 	fsm.States["start"] = newAPIState("start", false) // Add a default start state
-	fsm.SStats["start"] = &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
+	fsm.SStats["start"] = newStateStats()
 	return fsm
+}
+
+func newStateStats() *StateStats {
+	return &StateStats{
+		TransitionCounts: make(map[string]int64),
+		IndividualCounts: make(map[string]int64),
+		VisitCounts:      make(map[string]int64),
+	}
 }
 
 func (f *FSM) UpdateStateCounts(src_state string, dst_state string, pending_children []string) {
@@ -60,17 +69,19 @@ func (f *FSM) UpdateStateCounts(src_state string, dst_state string, pending_chil
 		src_stats.TransitionCounts[dst_state] = v + 1
 	}
 
+	seen := make(map[string]bool, len(pending_children))
 	for _, child := range pending_children {
-		if _, exists := dst_stats.IndividualCounts[child]; !exists {
-			dst_stats.IndividualCounts[child] = 0
-		}
 		dst_stats.IndividualCounts[child]++
+		if !seen[child] {
+			seen[child] = true
+			dst_stats.VisitCounts[child]++
+		}
 	}
 }
 
 func (f *FSM) AddNewState(state *APIState) {
 	f.States[state.ID] = state
-	f.SStats[state.ID] = &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
+	f.SStats[state.ID] = newStateStats()
 }
 
 func (f *FSM) visit(name string, visited map[string]bool) {
@@ -197,6 +208,12 @@ func (f *FSM) mergeSiblingsIntoTarget(s1ID, s2ID, targetID string) {
 	}
 	for outcall, count := range s2Stats.IndividualCounts {
 		targetStats.IndividualCounts[outcall] += count
+	}
+	for outcall, count := range s1Stats.VisitCounts {
+		targetStats.VisitCounts[outcall] += count
+	}
+	for outcall, count := range s2Stats.VisitCounts {
+		targetStats.VisitCounts[outcall] += count
 	}
 
 	// transitions between s1 and s2 are internal to this merge

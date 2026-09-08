@@ -64,6 +64,9 @@ type stateBernoulliInfo struct {
 	StateFuncName string
 	Index         int
 	Probability   int
+	// Calls is the mean number of calls made on a visit that makes any, which is
+	// sampled separately from the coin flip that decides whether to call at all.
+	Calls float64
 }
 
 // StateFuncMap holds the mapping from state IDs to generated function names for a given API.
@@ -94,6 +97,7 @@ func (f *compositeArgs) StateBernoullis() []stateBernoulliInfo {
 						StateFuncName: stateFuncName,
 						Index:         i,
 						Probability:   int(oc.Probability * 100),
+						Calls:         oc.Calls,
 					})
 				}
 			}
@@ -172,6 +176,7 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 				var newOc Outcall
 				newOc.APIName = v.APIName
 				newOc.Probability = int(oc.Probability * 100)
+				newOc.Calls = oc.Calls
 				newOc.ServiceName = v.ServiceName
 				newOc.MsgSize = v.MsgSize
 				newOc.IsLocal = v.IsLocal
@@ -246,6 +251,7 @@ type {{.Name}} struct {
 	{{end}}
 	{{range $b := .StateBernoullis -}}
 	bernoulli_{{$b.StateFuncName}}_{{$b.Index}} *gcm.BernoulliSampler
+	count_{{$b.StateFuncName}}_{{$b.Index}} *gcm.CountSampler
 	{{end}}
 }
 
@@ -265,6 +271,11 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 		return nil, err
 	}
 	handler.bernoulli_{{$b.StateFuncName}}_{{$b.Index}} = bernoulli_{{$b.StateFuncName}}_{{$b.Index}}
+	count_{{$b.StateFuncName}}_{{$b.Index}}, err := gcm.NewCountSampler(ctx, {{$b.Calls}})
+	if err != nil {
+		return nil, err
+	}
+	handler.count_{{$b.StateFuncName}}_{{$b.Index}} = count_{{$b.StateFuncName}}_{{$b.Index}}
 	{{end}}
 	return handler, nil
 }
@@ -333,11 +344,13 @@ var compositeSeqTemplate = `
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
-		duration := time.Since(start).Nanoseconds()
-		if err != nil {
-			return []byte{}, err
+		for n_{{$i}} := handler.count_{{$.Name}}_{{$i}}.Rand(ctx); n_{{$i}} > 0; n_{{$i}}-- {
+			_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
+			if err != nil {
+				return []byte{}, err
+			}
 		}
+		duration := time.Since(start).Nanoseconds()
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
 		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3{{if $o.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, outcall_name_{{$i}}){{end}})
 	} else {
@@ -368,12 +381,19 @@ var compositeConcurrentTemplate = `
 		if choice_{{$i}} == 1 {
 			start := time.Now()
 			args_{{$i}} := make([]byte, {{$o.MsgSize}})
-			_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
-			duration := time.Since(start).Nanoseconds()
-			if err != nil {
-				err_chan <- err
-				return
+			var wg_{{$i}} sync.WaitGroup
+			n_{{$i}} := handler.count_{{$.Name}}_{{$i}}.Rand(ctx)
+			wg_{{$i}}.Add(n_{{$i}})
+			for k_{{$i}} := 0; k_{{$i}} < n_{{$i}}; k_{{$i}}++ {
+				go func() {
+					defer wg_{{$i}}.Done()
+					if _, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}}); err != nil {
+						err_chan <- err
+					}
+				}()
 			}
+			wg_{{$i}}.Wait()
+			duration := time.Since(start).Nanoseconds()
 			called[{{$i}}] = 1
 			latency[{{$i}}] = float64(duration) / 1e3
 		}

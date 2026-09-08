@@ -3,6 +3,7 @@ package topology
 type FSMOutcall struct {
 	Name        string  `json:"name"`
 	Probability float64 `json:"probability"`
+	Calls       float64 `json:"calls,omitempty"`
 }
 
 type Transition struct {

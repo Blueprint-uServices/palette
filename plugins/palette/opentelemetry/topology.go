@@ -74,6 +74,29 @@ type Interval struct {
 	End   uint64
 }
 
+func unionDuration(intervals []Interval) uint64 {
+	if len(intervals) == 0 {
+		return 0
+	}
+	sorted := make([]Interval, len(intervals))
+	copy(sorted, intervals)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Start < sorted[j].Start })
+
+	total := uint64(0)
+	cur := sorted[0]
+	for _, iv := range sorted[1:] {
+		if iv.Start > cur.End {
+			total += cur.End - cur.Start
+			cur = iv
+			continue
+		}
+		if iv.End > cur.End {
+			cur.End = iv.End
+		}
+	}
+	return total + cur.End - cur.Start
+}
+
 func findIntervalGaps(base Interval, children []Interval) []Interval {
 	sort.Slice(children, func(i, j int) bool {
 		return children[i].Start < children[j].Start
@@ -178,7 +201,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	prev_stats.Count += 1
 	var prev_span *Span
 	var pending_children []string
-	pending_calls := map[string]uint64{}
+	pending_calls := map[string][]Interval{}
 	var pending_end uint64
 	boundary := span.StartTime
 
@@ -189,14 +212,14 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		}
 		calls := make(map[string]uint64, len(pending_calls))
 		for k, v := range pending_calls {
-			calls[k] = v
+			calls[k] = unionDuration(v)
 		}
 		api_stats.Visits = append(api_stats.Visits,
 			StateVisit{StateID: state_id, Cost: cost, Calls: calls})
 		if pending_end > boundary {
 			boundary = pending_end
 		}
-		pending_calls = map[string]uint64{}
+		pending_calls = map[string][]Interval{}
 	}
 
 	for _, c := range children {
@@ -223,7 +246,8 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 			prev_state = state_id
 		}
 
-		pending_calls[oc_id] += c.Duration
+		pending_calls[oc_id] = append(pending_calls[oc_id],
+			Interval{Start: c.StartTime, End: c.StartTime + c.Duration})
 		if end := c.StartTime + c.Duration; end > pending_end {
 			pending_end = end
 		}
@@ -541,11 +565,12 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				for child, _ := range state_data.ChildrenOutcalls {
 					fsm_oc := topology.FSMOutcall{}
 					fsm_oc.Name = api_stats.OutCalls[child].APIName
-					individual_count := stats.Count
-					if s.IsConcurrent {
-						individual_count = stats.IndividualCounts[child]
+					visits := stats.VisitCounts[child]
+					if visits == 0 {
+						visits = stats.Count
 					}
-					fsm_oc.Probability = float64(individual_count) / float64(stats.Count)
+					fsm_oc.Probability = float64(visits) / float64(stats.Count)
+					fsm_oc.Calls = float64(stats.IndividualCounts[child]) / float64(visits)
 					s.Outcalls = append(s.Outcalls, fsm_oc)
 				}
 				for child, val := range stats.TransitionCounts {
