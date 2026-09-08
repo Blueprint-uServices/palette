@@ -27,6 +27,13 @@ func getOutCallID(serviceName string, APIName string) string {
 	return "s_" + serviceName + "_a_" + APIName
 }
 
+func apiName(serviceName string, opName string, qualify bool) string {
+	if !qualify {
+		return sanitizeOpName(opName)
+	}
+	return sanitizeServiceName(serviceName) + "_" + sanitizeOpName(opName)
+}
+
 type APIStats struct {
 	Name     string
 	ID       string
@@ -100,7 +107,7 @@ func findIntervalGaps(base Interval, children []Interval) []Interval {
 	return result
 }
 
-func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string) {
+func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string, qualifyNames bool) {
 	ss.m.Lock()
 	defer ss.m.Unlock()
 	// Get the corresponding service name from the process
@@ -113,7 +120,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	stats := ss.Services[service_name]
 
 	// Get the operation level stats objects
-	api_name := sanitizeOpName(span.OperationName)
+	api_name := apiName(service_name, span.OperationName, qualifyNames)
 	if _, ok := stats.APIs[api_name]; !ok {
 		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
@@ -139,7 +146,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	// Process the outgoing calls
 	for _, c := range children {
 		c_service := procMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
+		child_opname := apiName(c_service, c.OperationName, qualifyNames)
 		oc_id := getOutCallID(c_service, child_opname)
 
 		if _, ok := api_stats.OutCalls[oc_id]; !ok {
@@ -171,7 +178,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	var pending_children []string
 	for _, c := range children {
 		c_service := procMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
+		child_opname := apiName(c_service, c.OperationName, qualifyNames)
 		oc_id := getOutCallID(c_service, child_opname)
 		if isConcurrent(prev_span, &c) {
 			pending_children = append(pending_children, oc_id)
@@ -232,6 +239,8 @@ type TopologyGenerator struct {
 	NetworkOverheadUs uint64
 	TracesSeen        atomic.Int64
 	TracesDropped     atomic.Int64
+	// QualifyAPINames prefixes every API with the service that exposes it.
+	QualifyAPINames bool
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -309,7 +318,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			for _, c := range children {
 				children_spans = append(children_spans, span_map[c])
 			}
-			tg.Stats.AddSpan(span, children_spans, analysis.ProcMap)
+			tg.Stats.AddSpan(span, children_spans, analysis.ProcMap, tg.QualifyAPINames)
 		}
 
 		// Parse rows for causal data
@@ -319,7 +328,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 				continue
 			}
 
-			op := sanitizeOpName(span.OperationName)
+			op := apiName(analysis.ProcMap[span.Process], span.OperationName, tg.QualifyAPINames)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]
