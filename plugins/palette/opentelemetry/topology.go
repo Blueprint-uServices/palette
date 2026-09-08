@@ -3,6 +3,7 @@ package opentelemetry
 import (
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -42,6 +43,13 @@ type APIStats struct {
 	Execs    []float64
 	OutCalls map[string]*OutcallStats
 	FSM      *FSM
+	Visits   []StateVisit
+}
+
+type StateVisit struct {
+	StateID string
+	Cost    uint64
+	Calls   map[string]uint64
 }
 
 func (a *APIStats) CalcExec() float64 {
@@ -80,6 +88,60 @@ func synchronousChildren(parent Span, children []Span) []Span {
 		if c.Duration <= parent.Duration {
 			kept = append(kept, c)
 		}
+	}
+	return kept
+}
+
+// unionDuration is how long the intervals cover in total, counting overlap once.
+//
+// It is what a caller waited for a callee it called more than once in one step:
+// two calls issued together cost the longer of them, not both added up.
+func unionDuration(intervals []Interval) uint64 {
+	if len(intervals) == 0 {
+		return 0
+	}
+	sorted := make([]Interval, len(intervals))
+	copy(sorted, intervals)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Start < sorted[j].Start })
+
+	total := uint64(0)
+	cur := sorted[0]
+	for _, iv := range sorted[1:] {
+		if iv.Start > cur.End {
+			total += cur.End - cur.Start
+			cur = iv
+			continue
+		}
+		if iv.End > cur.End {
+			cur.End = iv.End
+		}
+	}
+	return total + cur.End - cur.Start
+}
+
+// ownWorkChildren drops children that are the same operation as their parent.
+//
+// A span nested inside another span of the same operation in the same service is
+// how deep the instrumentation goes, not a call the system makes. Read as a call
+// it is one an API makes to itself, which the generated code issues as a direct
+// method call on its own handler - so the API re-enters, walks its automaton to
+// the same state and calls itself again, unboundedly.
+//
+// The child is dropped, not the span, so its time stays inside the parent: it no
+// longer bounds a state or subtracts from the gaps, and is counted as work the
+// parent did, which is what it is.
+//
+// The comparison must name the child the same way the parent was named. With
+// qualified names the parent is "<service>_<Op>", so comparing a bare operation
+// name would never match and the filter would quietly do nothing.
+func ownWorkChildren(children []Span, api string, service string, procMap map[string]string, qualifyNames bool) []Span {
+	kept := make([]Span, 0, len(children))
+	for _, c := range children {
+		c_service := procMap[c.Process]
+		if c_service == service && apiName(c_service, c.OperationName, qualifyNames) == api {
+			continue
+		}
+		kept = append(kept, c)
 	}
 	return kept
 }
@@ -140,7 +202,10 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	// Increment the total number of calls
 	api_stats.Calls += 1
 
+	// Both filters govern everything below: the execution time, the state
+	// boundaries, the outcalls and the causal data alike.
 	children = synchronousChildren(span, children)
+	children = ownWorkChildren(children, api_name, service_name, procMap, qualifyNames)
 
 	// Calculate operation standalone execution time
 	end_time := span.StartTime + span.Duration
@@ -190,6 +255,27 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	prev_stats.Count += 1
 	var prev_span *Span
 	var pending_children []string
+	pending_calls := map[string][]Interval{}
+	var pending_end uint64
+	boundary := span.StartTime
+
+	recordVisit := func(state_id string) {
+		cost := uint64(0)
+		if pending_end > boundary {
+			cost = pending_end - boundary
+		}
+		calls := make(map[string]uint64, len(pending_calls))
+		for k, v := range pending_calls {
+			calls[k] = unionDuration(v)
+		}
+		api_stats.Visits = append(api_stats.Visits,
+			StateVisit{StateID: state_id, Cost: cost, Calls: calls})
+		if pending_end > boundary {
+			boundary = pending_end
+		}
+		pending_calls = map[string][]Interval{}
+	}
+
 	for _, c := range children {
 		c_service := procMap[c.Process]
 		child_opname := apiName(c_service, c.OperationName, qualifyNames)
@@ -207,10 +293,17 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 
 			// Update transition from previous state to this new state
 			api_stats.FSM.UpdateStateCounts(prev_state, state_id, pending_children)
+			recordVisit(state_id)
 
 			// Reset pending children
 			pending_children = []string{oc_id}
 			prev_state = state_id
+		}
+
+		pending_calls[oc_id] = append(pending_calls[oc_id],
+			Interval{Start: c.StartTime, End: c.StartTime + c.Duration})
+		if end := c.StartTime + c.Duration; end > pending_end {
+			pending_end = end
 		}
 
 		prev_span = &c
@@ -223,29 +316,37 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 		api_stats.FSM.AddNewState(final_state)
 	}
 	api_stats.FSM.UpdateStateCounts(prev_state, final_state_id, pending_children)
+	if end_time > pending_end {
+		pending_end = end_time
+	}
+	recordVisit(final_state_id)
 
 	api_stats.Execs = append(api_stats.Execs, float64(exec))
 }
 
-type CSVCol struct {
-	Name  string
+// StateKeySep joins an API id to a state id to make a key unique across the
+// system, and StateCostColumn names the value a state's model predicts.
+const (
+	StateKeySep     = "::"
+	StateCostColumn = "__cost"
+	// OverheadStateKey holds the transport-cost measurements, which belong to no
+	// state.
+	OverheadStateKey = "__overheads"
+)
+
+// overheadObs is one measurement of how much longer a caller waited for a call
+// than the callee's own span lasted, the transport cost of one remote call.
+// Unlike a state visit it belongs to no state, so it is carried separately and
+// written under a reserved key.
+type overheadObs struct {
+	Op    string
 	Value uint64
 }
 
-type CSVRow struct {
-	TraceId string
-	Cols    map[string]CSVCol
-}
-
-type CausalData struct {
-	Rows     map[string]CSVRow
-	ColNames map[string]bool
-	Mux      sync.RWMutex
-}
-
 type TopologyGenerator struct {
-	Stats      *SystemStats
-	CausalData *CausalData
+	Stats       *SystemStats
+	overheadMux sync.Mutex
+	overheads   []overheadObs
 	// NetworkOverheadUs is an estimate, in microseconds, of the network and
 	// serialization cost of one remote call. It is used for calls
 	// whose traces carry no client span. Zero leaves call latency equal to the
@@ -255,6 +356,10 @@ type TopologyGenerator struct {
 	// MaxFilteredShare is the share of traces that may be filtered out before
 	// parsing raises an error.
 	MaxFilteredShare float64
+	// statesFinal records that GenerateTopology has run, and with it the state
+	// merge. Visits are recorded during parsing under pre-merge ids, so the
+	// causal data can only be written once those ids can be resolved.
+	statesFinal bool
 	// filtered holds the id of every excluded trace.
 	filteredMux sync.Mutex
 	filtered    []string
@@ -263,16 +368,25 @@ type TopologyGenerator struct {
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
-	causal_data := CausalData{Rows: make(map[string]CSVRow), ColNames: make(map[string]bool)}
 	tg := &TopologyGenerator{
 		Stats:            &SystemStats{Services: make(map[string]*ServiceStats)},
-		CausalData:       &causal_data,
 		MaxFilteredShare: defaultMaxFilteredShare,
 	}
 	return tg
 }
 
+// GenerateCausalData writes one observation per PFA state visit.
 func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
+	// Refuse rather than silently write pre-merge state ids. MergeDisjointSiblingStates
+	// runs inside GenerateTopology, and until it has, ResolveState cannot map a
+	// visit onto the state that survived - so every observation of a merged state
+	// lands under an id no topology contains and is dropped by the fitter without
+	// a word.
+	if !tg.statesFinal {
+		return errors.New("GenerateCausalData must run after GenerateTopology: " +
+			"state ids recorded while parsing are only resolvable once the states have been merged")
+	}
+
 	file, err := os.Create(fname)
 	if err != nil {
 		return err
@@ -280,33 +394,74 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 	defer file.Close()
 
 	writer := csv.NewWriter(file)
-
-	// Transform this into a slice because maps in go are randomly ordered
-	col_names_list := []string{}
-	for col_name := range tg.CausalData.ColNames {
-		col_names_list = append(col_names_list, col_name)
+	if err := writer.Write([]string{"state", "visit", "column", "value"}); err != nil {
+		return err
 	}
 
-	header := []string{"trace_id"}
-	header = append(header, col_names_list...)
-	writer.Write(header)
+	service_names := make([]string, 0, len(tg.Stats.Services))
+	for name := range tg.Stats.Services {
+		service_names = append(service_names, name)
+	}
+	sort.Strings(service_names)
 
-	for _, row := range tg.CausalData.Rows {
-		row_records := []string{row.TraceId}
-		for _, col_name := range col_names_list {
-			col, ok := row.Cols[col_name]
-			if ok {
-				row_records = append(row_records, strconv.FormatUint(col.Value, 10))
-			} else {
-				row_records = append(row_records, "NaN")
+	for _, service_name := range service_names {
+		service := tg.Stats.Services[service_name]
+		api_names := make([]string, 0, len(service.APIs))
+		for name := range service.APIs {
+			api_names = append(api_names, name)
+		}
+		sort.Strings(api_names)
+
+		for _, api_name := range api_names {
+			api := service.APIs[api_name]
+			visit := 0
+			for _, v := range api.Visits {
+				state := api.ID + StateKeySep + api.FSM.ResolveState(v.StateID)
+				id := strconv.Itoa(visit)
+				visit++
+
+				// The state's own cost is what the model predicts.
+				if err := writer.Write([]string{state, id, StateCostColumn,
+					strconv.FormatUint(v.Cost, 10)}); err != nil {
+					return err
+				}
+				calls := make(map[string]uint64, len(v.Calls))
+				for oc, dur := range v.Calls {
+					name := oc
+					if stats, ok := api.OutCalls[oc]; ok {
+						name = stats.APIName
+					}
+					calls[name] += dur
+				}
+				names := make([]string, 0, len(calls))
+				for name := range calls {
+					names = append(names, name)
+				}
+				sort.Strings(names)
+				for _, name := range names {
+					if err := writer.Write([]string{state, id, name + "_call_latency",
+						strconv.FormatUint(calls[name], 10)}); err != nil {
+						return err
+					}
+				}
 			}
 		}
-		writer.Write(row_records)
+	}
+
+	tg.overheadMux.Lock()
+	overheads := make([]overheadObs, len(tg.overheads))
+	copy(overheads, tg.overheads)
+	tg.overheadMux.Unlock()
+	sort.Slice(overheads, func(i, j int) bool { return overheads[i].Op < overheads[j].Op })
+	for i, ov := range overheads {
+		if err := writer.Write([]string{OverheadStateKey, strconv.Itoa(i),
+			ov.Op + "_overhead", strconv.FormatUint(ov.Value, 10)}); err != nil {
+			return err
+		}
 	}
 
 	writer.Flush()
-
-	return nil
+	return writer.Error()
 }
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
@@ -344,36 +499,19 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			tg.Stats.AddSpan(span, children_spans, analysis.ProcMap, tg.QualifyAPINames)
 		}
 
-		// Parse rows for causal data
 		for _, span := range t.Spans {
-			// A skipped span is the caller waiting, not work any service did.
 			if span.Skipped() {
 				continue
 			}
-
-			op := apiName(analysis.ProcMap[span.Process], span.OperationName, tg.QualifyAPINames)
-
-			tg.CausalData.Mux.Lock()
-			_, ok := tg.CausalData.Rows[t.TraceID]
+			ov, ok := analysis.Overhead[span.SpanID]
 			if !ok {
-				row := CSVRow{TraceId: t.TraceID, Cols: make(map[string]CSVCol)}
-				tg.CausalData.Rows[t.TraceID] = row
+				continue
 			}
-
-			col := CSVCol{Name: op, Value: span_map[span.SpanID].Duration}
-			tg.CausalData.Rows[t.TraceID].Cols[op] = col
-			tg.CausalData.ColNames[op] = true
-
-			call_col := op + "_call_latency"
-			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: analysis.CallLatency[span.SpanID]}
-			tg.CausalData.ColNames[call_col] = true
-
-			if ov, ok := analysis.Overhead[span.SpanID]; ok {
-				ov_col := op + "_overhead"
-				tg.CausalData.Rows[t.TraceID].Cols[ov_col] = CSVCol{Name: ov_col, Value: ov}
-				tg.CausalData.ColNames[ov_col] = true
-			}
-			tg.CausalData.Mux.Unlock()
+			tg.overheadMux.Lock()
+			tg.overheads = append(tg.overheads,
+				overheadObs{Op: apiName(analysis.ProcMap[span.Process],
+					span.OperationName, tg.QualifyAPINames), Value: ov})
+			tg.overheadMux.Unlock()
 		}
 	}
 
@@ -484,11 +622,12 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				for child, _ := range state_data.ChildrenOutcalls {
 					fsm_oc := topology.FSMOutcall{}
 					fsm_oc.Name = api_stats.OutCalls[child].APIName
-					individual_count := stats.Count
-					if s.IsConcurrent {
-						individual_count = stats.IndividualCounts[child]
+					visits := stats.VisitCounts[child]
+					if visits == 0 {
+						visits = stats.Count
 					}
-					fsm_oc.Probability = float64(individual_count) / float64(stats.Count)
+					fsm_oc.Probability = float64(visits) / float64(stats.Count)
+					fsm_oc.Calls = float64(stats.IndividualCounts[child]) / float64(visits)
 					s.Outcalls = append(s.Outcalls, fsm_oc)
 				}
 				for child, val := range stats.TransitionCounts {
@@ -510,6 +649,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 		topo.Services = append(topo.Services, service)
 	}
 
+	tg.statesFinal = true
 	return &topo, nil
 }
 

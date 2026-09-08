@@ -19,6 +19,7 @@ func NewGenerator(outdir string, packageName string) *Generator {
 
 type Outcall struct {
 	Probability    int
+	Calls          float64
 	ServiceName    string
 	APIName        string
 	MsgSize        int64

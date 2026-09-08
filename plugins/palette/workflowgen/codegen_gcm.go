@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
@@ -30,7 +31,21 @@ func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, o
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
 	}
-	args := serviceGCMArgs{sargs, info, api_infos, workload_mechanism, noise_mechanism, overheads}
+	state_infos := make(map[string]topology.GCMStateInfo)
+	for _, api_info := range info.APIs {
+		for _, st := range api_info.States {
+			state_infos[StateKey(api_info.Name, st.State)] = st
+		}
+	}
+	args := serviceGCMArgs{
+		serviceArgs:       sargs,
+		Info:              info,
+		ApiInfos:          api_infos,
+		StateInfos:        state_infos,
+		WorkloadMechanism: workload_mechanism,
+		NoiseMechanism:    noise_mechanism,
+		Overheads:         overheads,
+	}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenGCM", pfaGCMServiceTemplate, &args, filename)
 }
 
@@ -38,6 +53,7 @@ type serviceGCMArgs struct {
 	serviceArgs
 	Info              *topology.GCMServiceInfo
 	ApiInfos          map[string]topology.GCMAPIInfo
+	StateInfos        map[string]topology.GCMStateInfo
 	WorkloadMechanism string
 	NoiseMechanism    string
 	Overheads         []topology.GCMNetworkOverheadInfo
@@ -95,6 +111,64 @@ func (s *serviceGCMArgs) GetStd(name string) (string, error) {
 		return fmt.Sprintf("%v", val), nil
 	}
 	return "", errors.New(fmt.Sprintf("Unknown api name: %s", name))
+}
+
+func StateKey(apiName string, stateID string) string {
+	return apiName + "::" + stateID
+}
+
+func (s *serviceGCMArgs) StateSamplerType(apiName string, stateID string) (string, error) {
+	v, ok := s.StateInfos[StateKey(apiName, stateID)]
+	if !ok || v.Model == "normal" {
+		// A state with no observations, or one that is pure own work, samples
+		// from its own durations rather than from anything its calls did.
+		return "gcm.Noise", nil
+	}
+	return "*gcm.CausalSampler", nil
+}
+
+func (s *serviceGCMArgs) StateSamplerString(apiName string, stateID string) (string, error) {
+	name := SanitizeStateFieldName(apiName, stateID)
+	v, ok := s.StateInfos[StateKey(apiName, stateID)]
+	margs := modelArgs{}
+	margs.Name = name
+	margs.NoiseMechanism = s.NoiseMechanism
+	if !ok {
+		// Nothing was observed for this state, so it costs nothing and sleeps
+		// nothing. Emitted rather than skipped so the field is always assigned.
+		margs.Quantiles = []float64{0}
+		return executeTemplateToString("normalSampler", normal_model_template, &margs)
+	}
+	margs.Quantiles = v.Quantiles
+	if v.Model == "normal" {
+		margs.Mean = v.Mean
+		margs.Std = v.Stddev
+		return executeTemplateToString("normalSampler", normal_model_template, &margs)
+	}
+	margs.Mean = v.ErrMean
+	margs.Std = v.ErrStddev
+	margs.Intercept = v.Intercept
+	margs.Predecessors = v.Predecessors
+	if v.Model == "concurrent_max" {
+		return executeTemplateToString("concurrentMaxSampler", concurrent_max_model_template, &margs)
+	}
+	return executeTemplateToString("linearRegSampler", lreg_model_template, &margs)
+}
+
+// SanitizeStateFieldName turns an api and state id into a Go identifier. A state
+// id is a "||"-joined list of outcall ids, which cannot appear in a field name.
+func SanitizeStateFieldName(apiName string, stateID string) string {
+	var b strings.Builder
+	b.WriteString(apiName)
+	b.WriteString("_")
+	for _, r := range stateID {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
 }
 
 func (s *serviceGCMArgs) SamplerType(name string) (string, error) {
