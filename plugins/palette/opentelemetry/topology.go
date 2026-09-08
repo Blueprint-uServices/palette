@@ -66,6 +66,17 @@ type Interval struct {
 	End   uint64
 }
 
+// synchronousChildren keeps the children the caller actually waited for
+func synchronousChildren(parent Span, children []Span) []Span {
+	kept := make([]Span, 0, len(children))
+	for _, c := range children {
+		if c.Duration <= parent.Duration {
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
 func findIntervalGaps(base Interval, children []Interval) []Interval {
 	sort.Slice(children, func(i, j int) bool {
 		return children[i].Start < children[j].Start
@@ -121,6 +132,8 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	api_stats := stats.APIs[api_name]
 	// Increment the total number of calls
 	api_stats.Calls += 1
+
+	children = synchronousChildren(span, children)
 
 	// Calculate operation standalone execution time
 	end_time := span.StartTime + span.Duration
