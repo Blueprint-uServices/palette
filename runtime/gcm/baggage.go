@@ -33,7 +33,13 @@ func (c *CausalBaggage) Get(key string) float64 {
 	return 0
 }
 
-func (c *CausalBaggage) Snapshot() map[string]float64 {
+func (c *CausalBaggage) Branch() *CausalBaggage {
+	branched := NewCausalBaggage()
+	branched.Context = c.Serialize()
+	return branched
+}
+
+func (c *CausalBaggage) Serialize() map[string]float64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	copied := make(map[string]float64, len(c.Context))
@@ -54,20 +60,16 @@ func GetBaggage(ctx context.Context) (*CausalBaggage, error) {
 	return baggage, nil
 }
 
-// CopyBaggage returns a copy of the CausalBaggage with the values currently in
-// ctx. Generated API methods use this instead of GetBaggage so that every
-// invocation owns its map.
+// CopyBaggage branches the baggage currently in ctx. Generated API methods use
+// this instead of GetBaggage so that every invocation owns its map.
 //
-// This guards against data races if a service's concurrent PFA state calls its children
-// as local method calls that share one ctx.
+// This guards against data races in scenarios where we have multiple PFAs executing concurrently (e.g. merge based downscaling)
 func CopyBaggage(ctx context.Context) (*CausalBaggage, error) {
 	existing, err := GetBaggage(ctx)
 	if err != nil {
 		return nil, err
 	}
-	copied := NewCausalBaggage()
-	copied.Context = existing.Snapshot()
-	return copied, nil
+	return existing.Branch(), nil
 }
 
 func SetBaggage(ctx context.Context, baggage *CausalBaggage) context.Context {
