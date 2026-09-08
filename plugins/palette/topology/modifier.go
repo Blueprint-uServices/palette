@@ -88,7 +88,11 @@ func (tm *TopologyModifier) PrintGraph() {
 func (tm *TopologyModifier) Init() error {
 	// Create partitions
 	for _, service := range tm.t.Services {
-		partition := Partition{Id: service.Name, Vertices: make(map[string]*Vertex)}
+		fullName := service.FullName
+		if fullName == "" {
+			fullName = service.Name
+		}
+		partition := Partition{Id: service.Name, FullId: fullName, Vertices: make(map[string]*Vertex)}
 		// Create vertices
 		for _, api := range service.APIs {
 			vertex := Vertex{Id: api.ID,
@@ -206,7 +210,7 @@ func (tm *TopologyModifier) MergePartitions(
 	partition2_name string,
 	partition2_full_name string,
 ) {
-	new_partition_full_name := partition1_full_name + "_" + partition2_full_name
+	new_partition_full_name := partition1_full_name + "-" + partition2_full_name
 	new_partition_name := partition1_name
 
 	// Create vertex map

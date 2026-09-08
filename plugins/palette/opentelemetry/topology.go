@@ -406,6 +406,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 	for name, s := range tg.Stats.Services {
 		service := topology.Service{}
 		service.Name = name
+		service.FullName = name
 
 		for api_name, api_stats := range s.APIs {
 			api := topology.API{}
