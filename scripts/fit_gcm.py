@@ -127,6 +127,43 @@ class MaxPredictionModel(gcm.ml.PredictionModel):
     return MaxPredictionModel(self.latency_col_idx)
 
 
+class SumPredictionModel(gcm.ml.PredictionModel):
+  """Structural mechanism for sequential PFA states.
+
+  A state's cost is measured from the end of the previous state to the end of
+  this one, so it is the parent's own work plus the wall-clock its calls
+  covered. A microsecond more waiting on a callee is a microsecond more cost:
+  the coefficient is fixed at 1 by that definition, not an empirical quantity.
+
+  Estimating it instead let it float, because the fitted slope is
+  r * sd(cost)/sd(latency) and a callee whose latency barely varies gives it no
+  leverage. On the Uber dump that reached 4506 for a correlation of 0.116 - a
+  95% interval of [-25, 1478] around a true value of 1, reported as its
+  midpoint. Harmless in-sample, where latency spans 52us, and a 20 second sleep
+  once the generated callee returns something outside that range.
+
+  Only the offset - the parent's own work - is learned. Latency columns are
+  summed; the '_called' columns also among the parents carry no information
+  here, as an uncalled child already reads 0.
+  """
+
+  def __init__(self, latency_col_idx):
+    self.latency_col_idx = latency_col_idx
+    self.intercept_ = 0.0  # learned during fit()
+
+  def fit(self, X, Y):
+    row_sum = X[:, self.latency_col_idx].sum(axis=1, keepdims=True)
+    Y = Y.reshape(row_sum.shape)
+    self.intercept_ = float(np.mean(Y - row_sum))
+
+  def predict(self, X):
+    row_sum = X[:, self.latency_col_idx].sum(axis=1, keepdims=True)
+    return row_sum + self.intercept_
+
+  def clone(self):
+    return SumPredictionModel(self.latency_col_idx)
+
+
 def state_graph(members):
   edges = []
   for m in members:
@@ -176,6 +213,10 @@ def fit_state(model, frame, quantile_points):
       latency_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_call_latency")]
       causal_model.set_causal_mechanism(
         node, gcm.AdditiveNoiseModel(MaxPredictionModel(latency_col_idx)))
+    elif node == STATE_COST_COLUMN:
+      latency_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_call_latency")]
+      causal_model.set_causal_mechanism(
+        node, gcm.AdditiveNoiseModel(SumPredictionModel(latency_col_idx)))
     else:
       causal_model.set_causal_mechanism(
         node, gcm.AdditiveNoiseModel(gcm.ml.create_linear_regressor()))
@@ -194,12 +235,16 @@ def fit_state(model, frame, quantile_points):
     params["intercept"] = mechanism.prediction_model.intercept_
   else:
     params["model"] = "linear_reg"
-    coefs = mechanism.prediction_model.sklearn_model.coef_.flatten()
-    params["intercept"] = float(mechanism.prediction_model.sklearn_model.intercept_)
-    for i, parent in enumerate(parents):
-      params["predecessors"].append({"name": parent, "coeff": float(coefs[i])})
+    for parent in parents:
+      params["predecessors"].append(
+        {"name": parent, "coeff": 1.0 if parent.endswith("_call_latency") else 0.0})
+    params["intercept"] = mechanism.prediction_model.intercept_
 
-  residuals = actual - mechanism.draw_samples(inputs)
+  # draw_samples returns the prediction plus a freshly drawn noise sample, so
+  # subtracting it gives the difference of two independent residuals - symmetric
+  # about zero whatever the real shape, and sqrt(2) too wide. The residual is the
+  # prediction error alone.
+  residuals = actual - mechanism.prediction_model.predict(inputs)
   mu_err, sigma_err = stats.norm.fit(residuals)
   params["err_mean"] = mu_err
   params["err_stddev"] = sigma_err

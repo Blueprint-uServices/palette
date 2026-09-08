@@ -92,6 +92,34 @@ func synchronousChildren(parent Span, children []Span) []Span {
 	return kept
 }
 
+// clipToParent bounds a child's interval to its parent's span.
+//
+// A child cannot cost its parent wall-clock the parent did not spend, but the
+// timestamps say otherwise often enough to matter: in the Uber dump 18.8% of
+// children end after their parent does and 8.6% start after it has already
+// finished, the worst by 115 seconds against a 519 microsecond parent. Left
+// unclipped those end times set the state's cost, and 70% of all recorded cost
+// was time outside the spans it was attributed to.
+//
+// The child is clipped rather than dropped so the call keeps its place in the
+// topology with the probability the traces recorded. One that lies entirely
+// outside collapses to a zero-length interval and contributes no time.
+func clipToParent(parent Interval, child Interval) Interval {
+	if child.Start < parent.Start {
+		child.Start = parent.Start
+	}
+	if child.Start > parent.End {
+		child.Start = parent.End
+	}
+	if child.End > parent.End {
+		child.End = parent.End
+	}
+	if child.End < child.Start {
+		child.End = child.Start
+	}
+	return child
+}
+
 // unionDuration is how long the intervals cover in total, counting overlap once.
 //
 // It is what a caller waited for a callee it called more than once in one step:
@@ -212,7 +240,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	itvl := Interval{Start: span.StartTime, End: end_time}
 	child_itvls := []Interval{}
 	for _, c := range children {
-		iv := Interval{Start: c.StartTime, End: c.StartTime + c.Duration}
+		iv := clipToParent(itvl, Interval{Start: c.StartTime, End: c.StartTime + c.Duration})
 		child_itvls = append(child_itvls, iv)
 	}
 
@@ -300,10 +328,10 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 			prev_state = state_id
 		}
 
-		pending_calls[oc_id] = append(pending_calls[oc_id],
-			Interval{Start: c.StartTime, End: c.StartTime + c.Duration})
-		if end := c.StartTime + c.Duration; end > pending_end {
-			pending_end = end
+		c_itvl := clipToParent(itvl, Interval{Start: c.StartTime, End: c.StartTime + c.Duration})
+		pending_calls[oc_id] = append(pending_calls[oc_id], c_itvl)
+		if c_itvl.End > pending_end {
+			pending_end = c_itvl.End
 		}
 
 		prev_span = &c
