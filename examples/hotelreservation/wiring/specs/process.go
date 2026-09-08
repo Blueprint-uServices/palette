@@ -3,6 +3,7 @@ package specs
 import (
 	"errors"
 	"flag"
+	"github.com/blueprint-uservices/palette/plugins/palette/gcm"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -11,7 +12,12 @@ import (
 )
 
 var topo_file_ptr = flag.String("topo_file", "topology.json", "Name of the topology file that will be used")
+var causal_data_file_ptr = flag.String("causal_data_file", "causal_data.csv", "Name of the file to hold parsed causal data")
+var causal_info_file_ptr = flag.String("causal_info_file", "causal_info.json", "Name of the file to hold fitted causal parameters")
 var input_dir_ptr = flag.String("trace_dir", "", "Trace directory containing json trace files")
+var quantile_points_ptr = flag.Int("quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
+var filter_report_file_ptr = flag.String("filter_report_file", "trace_filter.json", "Name of the file to hold the ids of traces excluded from modelling")
+var max_filtered_share_ptr = flag.Float64("max_filtered_share", 0.05, "Share of traces that may be filtered out before parsing gives up")
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",
@@ -31,6 +37,7 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	tg := opentelemetry.NewTopologyGenerator()
+	tg.MaxFilteredShare = *max_filtered_share_ptr
 
 	err := tg.ParseTraces(*input_dir_ptr)
 	log.Println("Processing dir", *input_dir_ptr)
@@ -39,7 +46,17 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 	log.Println("Finished processing dir")
 
+	log.Println("Generating topology")
 	topo, err := tg.GenerateTopology()
+	if err != nil {
+		return services, err
+	}
+
+	// Which traces were left out, by id, so a comparison against the generated
+	// system can leave out the same ones. A model fitted on part of a dump is not
+	// comparable against a baseline distribution drawn from all of it.
+	log.Println("Writing trace filter report")
+	err = tg.WriteFilterReport(*filter_report_file_ptr)
 	if err != nil {
 		return services, err
 	}
@@ -48,6 +65,24 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	if err != nil {
 		return services, err
 	}
+	log.Println("Generated topology")
+
+	// After GenerateTopology, which is where sibling states are merged. Run
+	// before it, every observation of a merged state is written under an id no
+	// topology contains and the fitter drops it.
+	log.Println("Generating CSV file for causal data")
+	err = tg.GenerateCausalData(*causal_data_file_ptr)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Finished generating causal data")
+
+	log.Println("Fitting causal model")
+	err = gcm.FitGCM(*topo_file_ptr, *causal_data_file_ptr, *causal_info_file_ptr, *quantile_points_ptr)
+	if err != nil {
+		return services, err
+	}
+	log.Println("Finished fitting causal model")
 
 	return services, nil
 }
