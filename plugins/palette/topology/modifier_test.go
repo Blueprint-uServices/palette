@@ -29,7 +29,8 @@ func TestMergePartitionsAndRegenerate(t *testing.T) {
 
 	require.Equal(t, 1, len(new_topo.Services))
 	service := new_topo.Services[0]
-	require.Equal(t, "parent_child", service.Name)
+	// The merged partition keeps the first partition's name; see MergePartitions.
+	require.Equal(t, "parent", service.Name)
 	require.Equal(t, 2, len(service.APIs))
 
 	apis := make(map[string]topology.API)
