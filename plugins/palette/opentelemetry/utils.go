@@ -66,47 +66,16 @@ func childOfParent(s Span) (string, bool) {
 	return "", false
 }
 
-// spanRole classifies s by the part it plays in a remote call
-func spanRole(s Span, kids []string, svcOf map[string]string) SpanRole {
-	service := svcOf[s.SpanID]
-
-	// the span has a parent in CHILD_OF reference
-	parentID, ok := childOfParent(s)
-	if !ok {
-		return RoleWork
+func spanRole(s Span, children []string) SpanRole {
+	if s.Kind() == "client" {
+		if len(children) == 1 {
+			return RoleClient
+		} else if len(children) == 0 {
+			return RoleStrandedClient
+		}
 	}
 
-	// the parent span belongs to the same service as the span
-	if parentSvc, ok := svcOf[parentID]; !ok || parentSvc != service {
-		return RoleWork
-	}
-
-	// a client span can potentially have no children if the callee emits no spans.
-	// it can also potentially have multiple children (e.g. retries).
-	// in both cases, we let the client span survive into the topology as work done inside the caller's process.
-	if len(kids) == 0 {
-		return RoleStrandedClient
-	}
-	if len(kids) > 1 {
-		return RoleWork
-	}
-
-	// the span has a child span belonging to another service, signifying a remote call pattern
-	if svcOf[kids[0]] != service {
-		return RoleClient
-	}
 	return RoleWork
-}
-
-type traceAnalysis struct {
-	// ProcMap maps a process id to the service that runs it
-	ProcMap map[string]string
-	// Graph maps each span to its children
-	Graph map[string][]string
-	// CallLatency maps a span to how long its caller waited for it
-	CallLatency map[string]uint64
-	// Overhead maps how much longer a caller span waited for than the span itself took
-	Overhead map[string]uint64
 }
 
 // analyzeTrace classifies every span in a trace, marks the client halves, and measures what each caller observed
@@ -116,11 +85,9 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 		procMap[pname] = sanitizeServiceName(proc.ServiceName)
 	}
 
-	svcOf := make(map[string]string, len(t.Spans))
 	durOf := make(map[string]uint64, len(t.Spans))
 	call_latency := make(map[string]uint64, len(t.Spans))
 	for _, s := range t.Spans {
-		svcOf[s.SpanID] = procMap[s.Process]
 		durOf[s.SpanID] = s.Duration
 		call_latency[s.SpanID] = s.Duration + overheadUs
 	}
@@ -130,7 +97,7 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 
 	for i := range t.Spans {
 		s := &t.Spans[i]
-		s.Role = spanRole(*s, children[s.SpanID], svcOf)
+		s.Role = spanRole(*s, children[s.SpanID])
 		if s.Role != RoleClient {
 			continue
 		}
@@ -153,8 +120,8 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 	}
 }
 
-// rpcClientOps collects operation names seen acting as the client half of a remote call anywhere in a file
-func rpcClientOps(traces []Trace) map[string]bool {
+// networkCallOps collects operation names seen acting as the client half of a remote call anywhere in a file
+func networkCallOps(traces []Trace) map[string]bool {
 	ops := make(map[string]bool)
 	for _, t := range traces {
 		for _, s := range t.Spans {
@@ -167,10 +134,10 @@ func rpcClientOps(traces []Trace) map[string]bool {
 }
 
 // markIncompleteTraces marks every trace in a file that is missing a span it should contain, and returns how many it marked
-func markIncompleteTraces(traces []Trace, rpcOps map[string]bool) int {
+func markIncompleteTraces(traces []Trace, networkCallOps map[string]bool) int {
 	marked := 0
 	for i := range traces {
-		if incompleteTrace(traces[i], rpcOps) {
+		if incompleteTrace(traces[i], networkCallOps) {
 			traces[i].Skipped = true
 			marked++
 		}
@@ -179,9 +146,9 @@ func markIncompleteTraces(traces []Trace, rpcOps map[string]bool) int {
 }
 
 // incompleteTrace reports whether a trace is missing a span it should contain
-func incompleteTrace(t Trace, rpcOps map[string]bool) bool {
+func incompleteTrace(t Trace, networkCallOps map[string]bool) bool {
 	for _, s := range t.Spans {
-		if s.Role == RoleStrandedClient && rpcOps[s.OperationName] {
+		if s.Role == RoleStrandedClient && networkCallOps[s.OperationName] {
 			return true
 		}
 	}

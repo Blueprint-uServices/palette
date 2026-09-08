@@ -17,10 +17,6 @@ import (
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
-// maxIncompleteShare limits how much of a trace set may be discarded as incomplete before parsing raises an error
-// TODO: make this a user configurable option
-const maxIncompleteShare = 0.05
-
 type OutcallStats struct {
 	ServiceName string
 	APIName     string
@@ -229,13 +225,13 @@ type CausalData struct {
 type TopologyGenerator struct {
 	Stats      *SystemStats
 	CausalData *CausalData
-	// RPCOverheadUs is an estimate, in microseconds, of the network and
+	// NetworkOverheadUs is an estimate, in microseconds, of the network and
 	// serialization cost of one remote call. It is used for calls
 	// whose traces carry no client span. Zero leaves call latency equal to the
 	// callee's own duration.
-	RPCOverheadUs uint64
-	TracesSeen    atomic.Int64
-	TracesDropped atomic.Int64
+	NetworkOverheadUs uint64
+	TracesSeen        atomic.Int64
+	TracesDropped     atomic.Int64
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -287,10 +283,10 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 	analysis := make([]traceAnalysis, len(tf.Traces))
 	for i := range tf.Traces {
-		analysis[i] = analyzeTrace(&tf.Traces[i], tg.RPCOverheadUs)
+		analysis[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
 	}
 
-	markIncompleteTraces(tf.Traces, rpcClientOps(tf.Traces))
+	markIncompleteTraces(tf.Traces, networkCallOps(tf.Traces))
 
 	for i := range tf.Traces {
 		t := &tf.Traces[i]

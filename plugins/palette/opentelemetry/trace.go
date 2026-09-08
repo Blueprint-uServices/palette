@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/ioutil"
 	"os"
+	"strings"
 )
 
 const CHILD_TYPE = "CHILD_OF"
@@ -28,6 +29,21 @@ type ProcInfo struct {
 	ServiceName string `json:"serviceName"`
 }
 
+type Tag struct {
+	Key   string `json:"key"`
+	Type  string `json:"type"`
+	Value any    `json:"value"`
+	VType string `json:"vType"`
+	VStr  string `json:"vStr"`
+}
+
+func (t Tag) Str() string {
+	if s, ok := t.Value.(string); ok {
+		return s
+	}
+	return t.VStr
+}
+
 // SpanRole is the part a span plays in a remote call
 type SpanRole uint8
 
@@ -49,7 +65,17 @@ type Span struct {
 	Duration      uint64            `json:"duration"`
 	Process       string            `json:"processID"`
 	Logs          []json.RawMessage `json:"logs"` // Logs will be unused
+	Tags          []Tag             `json:"tags"`
 	Role          SpanRole          `json:"-"`
+}
+
+func (s Span) Kind() string {
+	for _, t := range s.Tags {
+		if t.Key == "span.kind" {
+			return strings.ToLower(t.Str())
+		}
+	}
+	return ""
 }
 
 // Skipped reports whether this span is excluded from modelling
@@ -66,6 +92,21 @@ type Trace struct {
 type TracesFile struct {
 	Traces []Trace `json:"data"`
 }
+
+type traceAnalysis struct {
+	// ProcMap maps a process id to the service that runs it
+	ProcMap map[string]string
+	// Graph maps each span to its children
+	Graph map[string][]string
+	// CallLatency maps a span to how long its caller waited for it
+	CallLatency map[string]uint64
+	// Overhead maps how much longer a caller span waited for than the span itself took
+	Overhead map[string]uint64
+}
+
+// maxIncompleteShare is the share of incomplete traces from the overall dataset before parsing raises an error
+// TODO: make this a user configurable option
+const maxIncompleteShare = 0.05
 
 func ParseTraceFile(filename string) (*TracesFile, error) {
 	var f TracesFile
