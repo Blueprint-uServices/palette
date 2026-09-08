@@ -18,7 +18,7 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 	return &GCMGenerator{Generator{Outdir: outdir, PackageName: packageName}}
 }
 
-func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMOverheadInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
+func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMNetworkOverheadInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
@@ -40,11 +40,11 @@ type serviceGCMArgs struct {
 	ApiInfos          map[string]topology.GCMAPIInfo
 	WorkloadMechanism string
 	NoiseMechanism    string
-	Overheads         []topology.GCMOverheadInfo
+	Overheads         []topology.GCMNetworkOverheadInfo
 }
 
 func (s *serviceGCMArgs) OverheadTable() string {
-	entries := make([]topology.GCMOverheadInfo, 0, len(s.Overheads))
+	entries := make([]topology.GCMNetworkOverheadInfo, 0, len(s.Overheads))
 	for _, o := range s.Overheads {
 		// fewer than two points is not a distribution to interpolate over
 		if len(o.Quantiles) >= 2 {
