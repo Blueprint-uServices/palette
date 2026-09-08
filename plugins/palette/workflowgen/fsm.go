@@ -112,14 +112,16 @@ func (f *fsmArgs) GenerateStates(api_name string) (string, error) {
 }
 
 type stateArgs struct {
-	Receiver       string
-	Name           string
-	ID             string
-	IsConcurrent   bool
-	Outcalls       []Outcall
-	ResultSize     int64
-	Transitions    []transitionInfo
-	HasTransitions bool
+	Receiver          string
+	Name              string
+	ID                string
+	SamplerField      string
+	WorkloadMechanism string
+	IsConcurrent      bool
+	Outcalls          []Outcall
+	ResultSize        int64
+	Transitions       []transitionInfo
+	HasTransitions    bool
 }
 
 func (s *stateArgs) GenerateExecution() (string, error) {

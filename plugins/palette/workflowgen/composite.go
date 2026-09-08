@@ -35,10 +35,22 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	sargs.WorkloadMechanism = workloadMechanism
 	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
 	apiInfos := make(map[string]topology.GCMAPIInfo)
+	stateInfos := make(map[string]topology.GCMStateInfo)
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
+		for _, st := range apiInfo.States {
+			stateInfos[StateKey(apiInfo.Name, st.State)] = st
+		}
 	}
-	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism, overheads}}
+	args := compositeArgs{serviceGCMArgs{
+		serviceArgs:       sargs,
+		Info:              info,
+		ApiInfos:          apiInfos,
+		StateInfos:        stateInfos,
+		WorkloadMechanism: workloadMechanism,
+		NoiseMechanism:    noiseMechanism,
+		Overheads:         overheads,
+	}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
@@ -90,6 +102,40 @@ func (f *compositeArgs) StateBernoullis() []stateBernoulliInfo {
 	return result
 }
 
+// startStateID is the PFA's entry state, which does no work of its own.
+const startStateID = "start"
+
+// stateSamplerInfo names one state's sampler field and where its model lives.
+type stateSamplerInfo struct {
+	Field string
+	API   string
+	State string
+}
+
+// StateSamplers is every state that needs a sampler, in a stable order.
+//
+// One per state rather than one per API: the work an API does is spread across
+// the states the automaton walks, so each state sleeps its own and a state
+// entered twice sleeps twice without anything having to say how often it runs.
+func (f *compositeArgs) StateSamplers() []stateSamplerInfo {
+	var result []stateSamplerInfo
+	for _, apiName := range f.sortedAPINames() {
+		for _, state := range f.Spec.APIConfigs[apiName].States {
+			// The entry state is left as soon as it is entered and is never
+			// observed, so it has no model and needs no sampler.
+			if state.ID == startStateID {
+				continue
+			}
+			result = append(result, stateSamplerInfo{
+				Field: SanitizeStateFieldName(apiName, state.ID),
+				API:   apiName,
+				State: state.ID,
+			})
+		}
+	}
+	return result
+}
+
 func (f *compositeArgs) sortedAPINames() []string {
 	names := make([]string, 0, len(f.Spec.APIConfigs))
 	for name := range f.Spec.APIConfigs {
@@ -113,6 +159,10 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Receiver = f.Name
 		args.Name = stateLocalFunMap[state.ID]
 		args.ID = state.ID
+		if state.ID != startStateID {
+			args.SamplerField = SanitizeStateFieldName(apiName, state.ID)
+		}
+		args.WorkloadMechanism = f.WorkloadMechanism
 		args.ResultSize = info.ResultSize
 		args.IsConcurrent = state.IsConcurrent
 		for _, oc := range state.Outcalls {
@@ -191,8 +241,8 @@ type {{.Name}} struct {
 	{{$d}} {{Title $d}}Interface
 	{{end}}
 	{{$A := . -}}
-	{{range $_, $f := .Spec.APIConfigs -}}
-	work_{{$f.Name}} {{$A.SamplerType $f.Name}}
+	{{range $s := .StateSamplers -}}
+	work_{{$s.Field}} {{$A.StateSamplerType $s.API $s.State}}
 	{{end}}
 	{{range $b := .StateBernoullis -}}
 	bernoulli_{{$b.StateFuncName}}_{{$b.Index}} *gcm.BernoulliSampler
@@ -205,9 +255,9 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 	handler.{{$d}} = {{$d}}
 	{{end}}
 	{{$A := . -}}
-	{{range $_, $f := .Spec.APIConfigs -}}
-	{{$A.GetSamplerString $f.Name}}
-	handler.work_{{$f.Name}} = work_{{$f.Name}}
+	{{range $s := .StateSamplers -}}
+	{{$A.StateSamplerString $s.API $s.State}}
+	handler.work_{{$s.Field}} = work_{{$s.Field}}
 	{{end}}
 	{{range $b := .StateBernoullis -}}
 	bernoulli_{{$b.StateFuncName}}_{{$b.Index}}, err := gcm.NewBernoulliSampler(ctx, {{$b.Probability}}.0 / 100.0)
@@ -234,15 +284,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	if err != nil {
 		return []byte{}, err
 	}
-	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur) / 1e3)
-	ctx = gcm.SetBaggage(ctx, baggage)
-	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
-	{{- if eq $mechanism "mmul" }}
-	gcm.DoWorkMMul(sample_work)
-	{{- else if eq $mechanism "sleep" }}
-	gcm.DoWorkSleep(sample_work)
-	{{- end }}
+	_ = api_start
 	return res, nil
 }
 
@@ -254,7 +296,23 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 var compositeStateTemplate = `
 // Represents state {{.ID}}
 func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
+	{{if .SamplerField}}state_start := time.Now()
+	{{end}}
 	{{- .GenerateGCMExecution -}}
+	{{if .SamplerField}}
+	state_baggage, err := gcm.GetBaggage(ctx)
+	if err != nil {
+		return []byte{}, err
+	}
+	state_baggage.Set("exec", float64(time.Since(state_start).Nanoseconds()) / 1e3)
+	ctx = gcm.SetBaggage(ctx, state_baggage)
+	state_work := handler.work_{{.SamplerField}}.Rand(ctx)
+	{{- if eq .WorkloadMechanism "mmul" }}
+	gcm.DoWorkMMul(state_work)
+	{{- else if eq .WorkloadMechanism "sleep" }}
+	gcm.DoWorkSleep(state_work)
+	{{- end }}
+	{{end}}
 	{{- .GenerateTransitions -}}
 
 	res := make([]byte, {{.ResultSize}})

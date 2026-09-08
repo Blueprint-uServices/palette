@@ -23,7 +23,8 @@ type GCMPredecessorInfo struct {
 	Coefficient float64 `json:"coeff"`
 }
 
-type GCMAPIInfo struct {
+type GCMStateInfo struct {
+	State        string               `json:"state"`
 	Name         string               `json:"name"`
 	Model        string               `json:"model"`
 	Mean         float64              `json:"mean"`
@@ -35,14 +36,30 @@ type GCMAPIInfo struct {
 	Predecessors []GCMPredecessorInfo `json:"predecessors"`
 }
 
+type GCMAPIInfo struct {
+	Name   string         `json:"name"`
+	States []GCMStateInfo `json:"states"`
+
+	// The fields below are the API-level model the fitter produced before models
+	// moved into the states. A causal_info file written since carries States and
+	// leaves these zero; they remain so the gcm, pfa and regen generators, which
+	// were built against the older shape, still compile and still read an older
+	// file correctly.
+	Model        string               `json:"model,omitempty"`
+	Mean         float64              `json:"mean,omitempty"`
+	Stddev       float64              `json:"stderr,omitempty"`
+	Intercept    float64              `json:"intercept,omitempty"`
+	ErrMean      float64              `json:"err_mean,omitempty"`
+	ErrStddev    float64              `json:"err_stddev,omitempty"`
+	Quantiles    []float64            `json:"quantiles,omitempty"`
+	Predecessors []GCMPredecessorInfo `json:"predecessors,omitempty"`
+}
+
 type GCMServiceInfo struct {
 	Name string       `json:"name"`
 	APIs []GCMAPIInfo `json:"apis"`
 }
 
-// GCMNetworkOverheadInfo is the distribution of an edge's call overhead. How much
-// longer a caller waited than its callee worked. Learned per callee API and
-// pooled over its callers
 type GCMNetworkOverheadInfo struct {
 	Name      string    `json:"name"`
 	Quantiles []float64 `json:"quantiles"`

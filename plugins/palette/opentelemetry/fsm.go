@@ -37,12 +37,14 @@ type StateStats struct {
 }
 
 type FSM struct {
-	States map[string]*APIState   // All possible states for the API
-	SStats map[string]*StateStats // Statistics stored for a state
+	States  map[string]*APIState   // All possible states for the API
+	SStats  map[string]*StateStats // Statistics stored for a state
+	Renamed map[string]string
 }
 
 func newFSM() *FSM {
-	fsm := &FSM{States: make(map[string]*APIState), SStats: make(map[string]*StateStats)}
+	fsm := &FSM{States: make(map[string]*APIState), SStats: make(map[string]*StateStats),
+		Renamed: make(map[string]string)}
 	fsm.States["start"] = newAPIState("start", false) // Add a default start state
 	fsm.SStats["start"] = &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
 	return fsm
@@ -224,8 +226,24 @@ func (f *FSM) mergeSiblingsIntoTarget(s1ID, s2ID, targetID string) {
 	delete(f.SStats, s1ID)
 	delete(f.States, s2ID)
 	delete(f.SStats, s2ID)
+	f.Renamed[s1ID] = target.ID
+	f.Renamed[s2ID] = target.ID
 	f.replace(s1ID, target.ID)
 	f.replace(s2ID, target.ID)
+}
+
+// ResolveState follows the merges to the state id that survived, so an
+// observation recorded before MergeDisjointSiblingStates still names a real
+// state. Merges chain, and a merged state can itself later be merged again.
+func (f *FSM) ResolveState(id string) string {
+	for i := 0; i < len(f.Renamed)+1; i++ {
+		next, ok := f.Renamed[id]
+		if !ok {
+			return id
+		}
+		id = next
+	}
+	return id
 }
 
 func get_concurrent_state_id(ids ...string) string {
