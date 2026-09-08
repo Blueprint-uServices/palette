@@ -9,6 +9,10 @@ import (
 
 const CHILD_TYPE = "CHILD_OF"
 
+// defaultMaxFilteredShare is the share of traces that may be filtered out before
+// parsing raises an error.
+const defaultMaxFilteredShare = 0.05
+
 type Field struct {
 	Key      string  `json:"key"`
 	Value    string  `json:"vType"`
@@ -104,10 +108,6 @@ type traceAnalysis struct {
 	Overhead map[string]uint64
 }
 
-// maxIncompleteShare is the share of incomplete traces from the overall dataset before parsing raises an error
-// TODO: make this a user configurable option
-const maxIncompleteShare = 0.05
-
 func ParseTraceFile(filename string) (*TracesFile, error) {
 	var f TracesFile
 
@@ -126,6 +126,5 @@ func ParseTraceFile(filename string) (*TracesFile, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	return &f, nil
 }
