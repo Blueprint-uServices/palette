@@ -120,41 +120,6 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 	}
 }
 
-// networkCallOps collects operation names seen acting as the client half of a remote call anywhere in a file
-func networkCallOps(traces []Trace) map[string]bool {
-	ops := make(map[string]bool)
-	for _, t := range traces {
-		for _, s := range t.Spans {
-			if s.Role == RoleClient {
-				ops[s.OperationName] = true
-			}
-		}
-	}
-	return ops
-}
-
-// markIncompleteTraces marks every trace in a file that is missing a span it should contain, and returns how many it marked
-func markIncompleteTraces(traces []Trace, networkCallOps map[string]bool) int {
-	marked := 0
-	for i := range traces {
-		if incompleteTrace(traces[i], networkCallOps) {
-			traces[i].Skipped = true
-			marked++
-		}
-	}
-	return marked
-}
-
-// incompleteTrace reports whether a trace is missing a span it should contain
-func incompleteTrace(t Trace, networkCallOps map[string]bool) bool {
-	for _, s := range t.Spans {
-		if s.Role == RoleStrandedClient && networkCallOps[s.OperationName] {
-			return true
-		}
-	}
-	return false
-}
-
 func sanitizeOpName(opname string) string {
 	s := strings.ReplaceAll(opname, "/", "")
 	s = strings.ReplaceAll(s, ".", "")
