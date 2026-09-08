@@ -14,7 +14,7 @@ func TestDownscaleSimple(t *testing.T) {
 	tm, err := topology.NewTopologyModifier(topo)
 	require.NoError(t, err)
 
-	new_topo, err := toolbox.DownscaleTopology(tm, 1)
+	new_topo, err := toolbox.DownscaleTopology(tm, 1, 0)
 	require.NoError(t, err)
 
 	require.Equal(t, 1, len(new_topo.Services))
@@ -37,7 +37,7 @@ func TestDownscaleIsDeterministic(t *testing.T) {
 		tm, err := topology.NewTopologyModifier(topo)
 		require.NoError(t, err)
 
-		merged, err := toolbox.DownscaleTopology(tm, 1)
+		merged, err := toolbox.DownscaleTopology(tm, 1, 0)
 		require.NoError(t, err)
 		require.Len(t, merged.Services, 1)
 		names = append(names, merged.Services[0].Name)
@@ -58,7 +58,7 @@ func TestDownscalePartialTarget(t *testing.T) {
 	tm, err := topology.NewTopologyModifier(topo)
 	require.NoError(t, err)
 
-	merged, err := toolbox.DownscaleTopology(tm, 2)
+	merged, err := toolbox.DownscaleTopology(tm, 2, 0)
 	require.NoError(t, err)
 	require.Len(t, merged.Services, 2)
 

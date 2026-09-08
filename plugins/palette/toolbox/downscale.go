@@ -15,7 +15,7 @@ type CouplingPair struct {
 	Partition2 *topology.Partition
 }
 
-func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.Topology, error) {
+func DownscaleTopology(tm *topology.TopologyModifier, target int64, maxVerticesLimit int64) (*topology.Topology, error) {
 	// Return error if user asks to downscale to 0
 	if target == 0 {
 		return nil, errors.New("Can't downscale to 0")
@@ -29,10 +29,10 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 	for len(tm.Partitions) > int(target) {
 		// TODO: Dont recompute ranking at every iteration
 		couplingRanking := rankCoupling(tm)
-		if len(couplingRanking) == 0 {
+		coupling := firstMergeable(couplingRanking, maxVerticesLimit)
+		if coupling == nil {
 			break
 		}
-		coupling := couplingRanking[0]
 		tm.MergePartitions(coupling.Partition1.Id, coupling.Partition1.FullId, coupling.Partition2.Id, coupling.Partition2.FullId)
 		if len(tm.Partitions) == int(target) {
 			break
@@ -41,6 +41,19 @@ func DownscaleTopology(tm *topology.TopologyModifier, target int64) (*topology.T
 
 	return tm.RegenerateUpdatedTopology()
 
+}
+
+func firstMergeable(ranking []*CouplingPair, maxAPIs int64) *CouplingPair {
+	for _, coupling := range ranking {
+		if maxAPIs <= 0 {
+			return coupling
+		}
+		merged := int64(len(coupling.Partition1.Vertices) + len(coupling.Partition2.Vertices))
+		if merged <= maxAPIs {
+			return coupling
+		}
+	}
+	return nil
 }
 
 func compareCoupling(a *CouplingPair, b *CouplingPair) int {
