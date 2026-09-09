@@ -165,8 +165,8 @@ type {{.IfaceName}} interface {
 
 
 type {{.Name}} struct {
-	{{range $d, $_ := .Spec.Dependencies -}}
-	{{$d}} {{Title $d}}Interface
+	{{range $_, $d := .Spec.DepFields -}}
+	{{$d.Name}} {{$d.Iface}}
 	{{end}}
 }
 

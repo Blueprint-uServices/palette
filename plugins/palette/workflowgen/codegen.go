@@ -54,38 +54,38 @@ func (s *ServiceSpec) NeedsRand() bool {
 func (g *Generator) Generate(s *ServiceSpec, workload_mechanism string) error {
 	args := serviceArgs{}
 	args.Spec = *s
-	args.Name = strings.Title(s.Name)
+	args.Name = ExportedName(s.Name)
 	args.FullName = s.FullName
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
 	args.WorkloadMechanism = workload_mechanism
-	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	filename := g.Outdir + "/" + ExportedName(s.Name) + ".go"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", concurrentOutcallServiceTemplate, args, filename)
 }
 
 func (g *Generator) GenerateSequential(s *ServiceSpec, workload_mechanism string) error {
 	args := serviceArgs{}
 	args.Spec = *s
-	args.Name = strings.Title(s.Name)
+	args.Name = ExportedName(s.Name)
 	args.FullName = s.FullName
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
-	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	filename := g.Outdir + "/" + ExportedName(s.Name) + ".go"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGen", sequentialOucallServiceTemplate, args, filename)
 }
 
 func (g *Generator) GeneratePFA(s *ServiceSpec, workload_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
-	sargs.Name = strings.Title(s.Name)
+	sargs.Name = ExportedName(s.Name)
 	sargs.FullName = s.FullName
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
 	sargs.WorkloadMechanism = workload_mechanism
-	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	filename := g.Outdir + "/" + ExportedName(s.Name) + ".go"
 	args := fsmArgs{sargs}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenPFA", pfaOutcallServiceTemplate, &args, filename)
 }
@@ -95,6 +95,25 @@ func (g *Generator) GenerateModFile(module_name string) error {
 	args.Name = module_name
 	filename := g.Outdir + "/go.mod"
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowModGen", modTemplate, args, filename)
+}
+
+// DepField is one injected dependency: the struct field name and the interface
+// type it holds. Templates need both, and the interface name cannot be derived
+// in-template because gogen's Title helper is strings.Title, which leaves the
+// underscore in place (see ExportedName).
+type DepField struct {
+	Name  string
+	Iface string
+}
+
+// DepFields returns the service's dependencies in a stable order.
+func (s *ServiceSpec) DepFields() []DepField {
+	ordered_deps := OrderDependencies(s.Dependencies)
+	fields := make([]DepField, 0, len(ordered_deps))
+	for _, d := range ordered_deps {
+		fields = append(fields, DepField{Name: d, Iface: ServiceIfaceName(d)})
+	}
+	return fields
 }
 
 func (s *ServiceSpec) ConsString() string {
