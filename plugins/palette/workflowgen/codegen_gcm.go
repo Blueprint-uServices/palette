@@ -21,11 +21,11 @@ func NewGCMGenerator(outdir string, packageName string) *GCMGenerator {
 func (g *GCMGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMNetworkOverheadInfo, executionMode string, workload_mechanism string, noise_mechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
-	sargs.Name = strings.Title(s.Name)
+	sargs.Name = ExportedName(s.Name)
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
-	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	filename := g.Outdir + "/" + ExportedName(s.Name) + ".go"
 	api_infos := make(map[string]topology.GCMAPIInfo)
 	for _, api_info := range info.APIs {
 		api_infos[api_info.Name] = api_info
@@ -113,9 +113,11 @@ type modelArgs struct {
 	Mean           float64
 	Std            float64
 	Intercept      float64
+	LocalExec      topology.GCMLocalExecInfo
 	Predecessors   []topology.GCMPredecessorInfo
 	NoiseMechanism string
 	Quantiles      []float64
+	Model          string
 }
 
 func (m *modelArgs) PredecessorString(model string) (string, error) {
@@ -149,6 +151,16 @@ func (m *modelArgs) PredecessorString(model string) (string, error) {
 	}
 }
 
+func (m *modelArgs) LocalExecCoefficient(apiName string) (float64, error) {
+	for _, p := range m.Predecessors {
+		if p.Name == apiName+"_local_exec" {
+			return p.Coefficient, nil
+		}
+	}
+
+	return 0, nil
+}
+
 func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 	if v, ok := s.ApiInfos[name]; ok {
 		if v.Model == "normal" {
@@ -165,6 +177,7 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Name = name
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
+			margs.LocalExec = v.LocalExec
 			margs.Predecessors = v.Predecessors
 			margs.Quantiles = v.Quantiles
 			margs.NoiseMechanism = s.NoiseMechanism
@@ -175,6 +188,7 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Name = name
 			margs.Std = v.ErrStddev
 			margs.Intercept = v.Intercept
+			margs.LocalExec = v.LocalExec
 			margs.Predecessors = v.Predecessors
 			margs.Quantiles = v.Quantiles
 			margs.NoiseMechanism = s.NoiseMechanism
@@ -202,8 +216,8 @@ type {{.IfaceName}} interface {
 }
 
 type {{.Name}} struct {
-	{{range $d, $_ := .Spec.Dependencies -}}
-	{{$d}} {{Title $d}}Interface
+	{{range $_, $d := .Spec.DepFields -}}
+	{{$d.Name}} {{$d.Iface}}
 	{{end}}
 	{{$A := . -}}
 	{{range $_, $f := .Spec.APIConfigs -}}
@@ -291,6 +305,11 @@ var lreg_model_template = `
 	noise_mean_{{.Name}} := {{formatFloat .Mean}}
 	noise_std_{{.Name}} := {{formatFloat .Std}}
 	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
+
+    local_exec_mean_{{.Name}} := {{formatFloat .LocalExec.Mean}}
+	local_exec_std_{{.Name}} := {{formatFloat .LocalExec.Stddev}}
+	local_exec_quantiles_{{.Name}} := {{formatFloatSlice .LocalExec.Quantiles}}
+
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "linear_reg"}}
@@ -298,7 +317,7 @@ var lreg_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}}, local_exec_mean_{{.Name}}, local_exec_std_{{.Name}}, local_exec_quantiles_{{.Name}}, {{.LocalExecCoefficient .Name}})
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +327,11 @@ var concurrent_max_model_template = `
 	noise_mean_{{.Name}} := {{formatFloat .Mean}}
 	noise_std_{{.Name}} := {{formatFloat .Std}}
 	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
+
+    local_exec_mean_{{.Name}} := {{formatFloat .LocalExec.Mean}}
+	local_exec_std_{{.Name}} := {{formatFloat .LocalExec.Stddev}}
+	local_exec_quantiles_{{.Name}} := {{formatFloatSlice .LocalExec.Quantiles}}    
+
 	eqn_{{.Name}} := func(baggage *gcm.CausalBaggage) float64 {
 		var val float64
 		val = {{.PredecessorString "concurrent_max"}}
@@ -315,7 +339,7 @@ var concurrent_max_model_template = `
 		// Subtract the currently observed latency
 		return val - baggage.Get("exec")
 	}
-	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}})
+	work_{{.Name}}, err := gcm.NewCausalSampler(ctx, eqn_{{.Name}}, "{{.NoiseMechanism}}", noise_mean_{{.Name}}, noise_std_{{.Name}}, quantiles_{{.Name}}, local_exec_mean_{{.Name}}, local_exec_std_{{.Name}}, local_exec_quantiles_{{.Name}}, {{.LocalExecCoefficient .Name}})
 	if err != nil {
 		return nil, err
 	}

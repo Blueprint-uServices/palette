@@ -79,17 +79,17 @@ func spanRole(s Span, children []string) SpanRole {
 }
 
 // analyzeTrace classifies every span in a trace, marks the client halves, and measures what each caller observed
-func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
+func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
 	procMap := make(map[string]string, len(t.Processes))
 	for pname, proc := range t.Processes {
 		procMap[pname] = sanitizeServiceName(proc.ServiceName)
 	}
 
 	durOf := make(map[string]uint64, len(t.Spans))
-	call_latency := make(map[string]uint64, len(t.Spans))
+	call_interval := make(map[string]Interval, len(t.Spans))
 	for _, s := range t.Spans {
 		durOf[s.SpanID] = s.Duration
-		call_latency[s.SpanID] = s.Duration + overheadUs
+		call_interval[s.SpanID] = Interval{Start: s.StartTime, End: s.StartTime + s.Duration}
 	}
 	overhead := make(map[string]uint64)
 
@@ -103,7 +103,7 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 		}
 
 		callee := children[s.SpanID][0]
-		call_latency[callee] = s.Duration
+		call_interval[callee] = Interval{Start: s.StartTime, End: s.StartTime + s.Duration}
 
 		if s.Duration > durOf[callee] {
 			overhead[callee] = s.Duration - durOf[callee]
@@ -112,11 +112,12 @@ func analyzeTrace(t *Trace, overheadUs uint64) traceAnalysis {
 		}
 	}
 
-	return traceAnalysis{
-		ProcMap:     procMap,
-		Graph:       buildGraph(t.Spans),
-		CallLatency: call_latency,
-		Overhead:    overhead,
+	return TraceStats{
+		ProcMap:                 procMap,
+		Graph:                   buildGraph(t.Spans),
+		EffectiveSpanIntervals:  call_interval,
+		OutcallNetworkOverheads: overhead,
+		LocalExecs:              map[string]uint64{},
 	}
 }
 

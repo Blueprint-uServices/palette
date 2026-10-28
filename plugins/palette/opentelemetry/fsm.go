@@ -30,6 +30,24 @@ func (a *APIState) AddOutCalls(children []string) {
 	}
 }
 
+type StateVisitOutcall struct {
+	Callee  string
+	Latency uint64
+}
+
+type StateVisit struct {
+	State    string
+	Cost     uint64
+	Outcalls []StateVisitOutcall
+}
+
+type Invocation struct {
+	TraceID, SpanID string
+	Latency         uint64
+	LocalExec       uint64
+	Visits          []StateVisit
+}
+
 type StateStats struct {
 	Count            int64
 	TransitionCounts map[string]int64
@@ -41,10 +59,14 @@ type FSM struct {
 	SStats map[string]*StateStats // Statistics stored for a state
 }
 
+func newStateStats() *StateStats {
+	return &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
+}
+
 func newFSM() *FSM {
 	fsm := &FSM{States: make(map[string]*APIState), SStats: make(map[string]*StateStats)}
 	fsm.States["start"] = newAPIState("start", false) // Add a default start state
-	fsm.SStats["start"] = &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
+	fsm.SStats["start"] = newStateStats()
 	return fsm
 }
 
@@ -68,7 +90,7 @@ func (f *FSM) UpdateStateCounts(src_state string, dst_state string, pending_chil
 
 func (f *FSM) AddNewState(state *APIState) {
 	f.States[state.ID] = state
-	f.SStats[state.ID] = &StateStats{TransitionCounts: make(map[string]int64), IndividualCounts: make(map[string]int64)}
+	f.SStats[state.ID] = newStateStats()
 }
 
 func (f *FSM) visit(name string, visited map[string]bool) {
@@ -107,6 +129,26 @@ func (f *FSM) replace(tbr string, replacement string) {
 				stat.TransitionCounts[replacement] = v
 			}
 			delete(stat.TransitionCounts, tbr)
+		}
+	}
+}
+
+func (f *FSM) drop(tbr string) {
+	for _, stat := range f.SStats {
+		if _, ok := stat.TransitionCounts[tbr]; ok {
+			delete(stat.TransitionCounts, tbr)
+		}
+	}
+}
+
+func (f *FSM) DropSparseState() {
+	for id := range f.States {
+		// start is kept however rarely the API ran: without it the API has no PFA
+		// and codegen calls a missing <api>_start.
+		if id != "start" && f.SStats[id].Count <= 5 {
+			delete(f.States, id)
+			delete(f.SStats, id)
+			f.drop(id)
 		}
 	}
 }

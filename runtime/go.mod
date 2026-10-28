@@ -1,7 +1,5 @@
 module github.com/blueprint-uservices/palette/runtime
 
-go 1.20
+go 1.24.0
 
-require gonum.org/v1/gonum v0.14.0
-
-require golang.org/x/exp v0.0.0-20230321023759-10a507213a29 // indirect
+require gonum.org/v1/gonum v0.17.0

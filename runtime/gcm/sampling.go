@@ -97,16 +97,33 @@ func NewNoise(ctx context.Context, mechanism string, Mean float64, Stddev float6
 }
 
 type CausalSampler struct {
-	CausalEqn func(baggage *CausalBaggage) float64
-	Noise     Noise
+	CausalEqn            func(baggage *CausalBaggage) float64
+	Noise                Noise
+	LocalExec            Noise
+	LocalExecCoefficient float64
 }
 
-func NewCausalSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, NoiseMechanism string, Noise_Mean float64, Noise_Stddev float64, Noise_Qunatiles []float64) (*CausalSampler, error) {
+func NewCausalSampler(
+	ctx context.Context,
+	Eqn func(baggage *CausalBaggage) float64,
+	NoiseMechanism string,
+	Noise_Mean float64,
+	Noise_Stddev float64,
+	Noise_Qunatiles []float64,
+	LocaExec_Noise_Mean float64,
+	LocaExec_Noise_Stddev float64,
+	LocalExec_Noise_Quantiles []float64,
+	LocalExec_Noise_Coefficient float64,
+) (*CausalSampler, error) {
 	n, err := NewNoise(ctx, NoiseMechanism, Noise_Mean, Noise_Stddev, Noise_Qunatiles)
 	if err != nil {
 		return nil, err
 	}
-	return &CausalSampler{CausalEqn: Eqn, Noise: n}, nil
+	l_n, err := NewNoise(ctx, NoiseMechanism, LocaExec_Noise_Mean, LocaExec_Noise_Stddev, LocalExec_Noise_Quantiles)
+	if err != nil {
+		return nil, err
+	}
+	return &CausalSampler{CausalEqn: Eqn, Noise: n, LocalExec: l_n, LocalExecCoefficient: LocalExec_Noise_Coefficient}, nil
 }
 
 func (c *CausalSampler) Rand(ctx context.Context) float64 {
@@ -114,5 +131,13 @@ func (c *CausalSampler) Rand(ctx context.Context) float64 {
 	if err != nil {
 		log.Fatal("Fatal error: failed to get baggage!")
 	}
-	return c.CausalEqn(baggage) + c.Noise.Rand(ctx)
+	return c.CausalEqn(baggage) + c.Noise.Rand(ctx) + (c.LocalExecCoefficient * c.LocalExec.Rand(ctx))
+}
+
+func NewStateSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, NoiseMechanism string, Noise_Mean float64, Noise_Stddev float64, Noise_Quantiles []float64) (*CausalSampler, error) {
+	n, err := NewNoise(ctx, NoiseMechanism, Noise_Mean, Noise_Stddev, Noise_Quantiles)
+	if err != nil {
+		return nil, err
+	}
+	return &CausalSampler{CausalEqn: Eqn, Noise: n, LocalExec: ZeroNoise{}}, nil
 }

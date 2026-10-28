@@ -4,13 +4,18 @@ import numpy as np
 import pandas as pd
 import json
 import dowhy.gcm as gcm
+from dowhy.graph import get_ordered_predecessors
+from sklearn.linear_model import LinearRegression
 import scipy.stats as stats
+
 
 def parse_args():
   parser = argparse.ArgumentParser(usage="python fit_gcm --causal_data data.csv --topology topology.json")
-  parser.add_argument('--causal_data', type=str, required=True, help="Path to causal data csv file")
+  parser.add_argument('--causal_data', type=str, help="Path to causal data csv file (API-level fit)")
   parser.add_argument('--topology', type=str, required=True, help="Path to topology json file")
-  parser.add_argument('--out', type=str, required=True, help="Path and name of where to save the output")
+  parser.add_argument('--out', type=str, help="Where to save the API-level fit")
+  parser.add_argument('--state_data', type=str, help="Path to per-state csv file (state-level fit)")
+  parser.add_argument('--states_out', type=str, help="Where to save the state-level fit")
   parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
 
   return parser.parse_args()
@@ -32,7 +37,8 @@ def clean_data(fname):
   overheads = df[overhead_cols].copy()
   df = df.drop(columns=overhead_cols)
 
-  base_cols = [col for col in df.columns if not col.endswith("_call_latency")]
+  base_cols = [col for col in df.columns
+               if not col.endswith("_call_latency") and not col.endswith("_local_exec")]
   # Add the columns indicating an api was called
   for col in base_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
@@ -102,36 +108,59 @@ class MaxPredictionModel(gcm.ml.PredictionModel):
   for uncalled children).
   """
 
-  def __init__(self, latency_col_idx):
+  def __init__(self, latency_col_idx, exec_col_idx):
     self.latency_col_idx = latency_col_idx
-    self.intercept_ = 0.0  # learned during fit()
+    self.exec_col_idx = exec_col_idx
+    self.sklearn_model = LinearRegression()
+    self.max_coef_ = 1.0
+    self.exec_coef_ = 1.0
+    self.intercept_ = 0.0
+
+  def _max_feature(self, X):
+    if not self.latency_col_idx:
+      return np.zeros((X.shape[0], 0))
+    return X[:, self.latency_col_idx].max(axis=1, keepdims=True)
 
   def fit(self, X, Y):
-    row_max = X[:, self.latency_col_idx].max(axis=1, keepdims=True)
-    Y = Y.reshape(row_max.shape)
-    self.intercept_ = float(np.mean(Y - row_max))
+    y = Y.reshape(-1)
+    if self.exec_col_idx:
+      # Coefficient pinned at 1: local_exec is the part of the span not covered
+      # by a call, so duration = local_exec + coverage by construction. Fitting
+      # a slope for it only lets a 0.4% error on a 204ms term buy an 800us
+      # intercept, since the intercept sits 204ms outside the data.
+      y = y - X[:, self.exec_col_idx].sum(axis=1)
+    self.sklearn_model.fit(self._max_feature(X), y)
+    if self.latency_col_idx:
+      self.max_coef_ = float(self.sklearn_model.coef_[0])
+    self.exec_coef_ = 1.0
+    self.intercept_ = float(self.sklearn_model.intercept_)
 
   def predict(self, X):
-    row_max = X[:, self.latency_col_idx].max(axis=1, keepdims=True)
-    return row_max + self.intercept_
+    pred = self.sklearn_model.predict(self._max_feature(X))
+    if self.exec_col_idx:
+      pred = pred + X[:, self.exec_col_idx].sum(axis=1)
+    return pred.reshape(-1, 1)
 
   def clone(self):
-    return MaxPredictionModel(self.latency_col_idx)
+    return MaxPredictionModel(self.latency_col_idx, self.exec_col_idx)
+
 
 def fit_model(graph, data, concurrent_apis):
   causal_model = gcm.StructuralCausalModel(nx.DiGraph(graph))
   gcm.auto.assign_causal_mechanisms(causal_model, data)
 
   for node in causal_model.graph.nodes:
-    predecessors = list(causal_model.graph.predecessors(node))
+    predecessors = get_ordered_predecessors(causal_model.graph, node)
     if len(predecessors) == 0:
+      print("len 0: ", node)
       causal_model.set_causal_mechanism(node, gcm.EmpiricalDistribution())
     elif 'latency' in node:
       is_concurrent_node = any(node == api + "_latency" for api in concurrent_apis)
       if is_concurrent_node:
-        latency_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_latency")]
+        latency_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_call_latency")]
+        exec_col_idx = [i for i, p in enumerate(predecessors) if p.endswith("_local_exec")]
         causal_model.set_causal_mechanism(
-          node, gcm.AdditiveNoiseModel(MaxPredictionModel(latency_col_idx))
+          node, gcm.AdditiveNoiseModel(MaxPredictionModel(latency_col_idx, exec_col_idx))
         )
       else:
         # Use a linear regressor for other nodes
@@ -139,18 +168,29 @@ def fit_model(graph, data, concurrent_apis):
 
   # Fit causal model
   gcm.fit(causal_model, data)
+  for node in causal_model.graph.nodes:
+    if 'latency' in node:
+      parents = get_ordered_predecessors(causal_model.graph, node)
+      mechanism = causal_model.causal_mechanism(node)
+      coefs = mechanism.prediction_model.sklearn_model.coef_
+      for i, parent in enumerate(parents):
+        if i < len(coefs):
+          print(parent, coefs[i])
   return causal_model
 
 def get_params(api, causal_model, data, is_concurrent, quantile_points):
   params = {"name": api, "predecessors": []}
   target_outcome = api + "_latency"
+  target_local_exec = api + "_local_exec"
   mechanism = causal_model.causal_mechanism(target_outcome)
-  parents = list(causal_model.graph.predecessors(target_outcome))
+  parents = get_ordered_predecessors(causal_model.graph, target_outcome)
   inputs = data[parents].to_numpy()
   actual = data[target_outcome].to_numpy()
   actual = actual.reshape((actual.shape[0], 1))
+  actual_local_exec = data[target_local_exec].to_numpy()
+  actual_local_exec = actual_local_exec.reshape(actual_local_exec.shape[0], 1)
 
-  if len(parents) == 1:
+  if len(parents) == 2:
     params["model"] = "normal"
     mu_model, sigma_model = stats.norm.fit(actual)
     params["mean"] = mu_model
@@ -165,8 +205,10 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
     # what a linear model learns for a column that carries no information here.
     params["model"] = "concurrent_max"
     for parent in parents:
-      if parent.endswith("_latency"):
-        params["predecessors"].append({"name": parent, "coeff": 1.0})
+      if parent.endswith("_call_latency"):
+        params["predecessors"].append({"name": parent, "coeff": mechanism.prediction_model.max_coef_})
+      elif parent.endswith("_local_exec"):
+        params["predecessors"].append({"name": parent, "coeff": mechanism.prediction_model.exec_coef_})
       else:
         params["predecessors"].append({"name": parent, "coeff": 0.0})
 
@@ -179,6 +221,14 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
     params["err_stddev"] = sigma_err
     params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
+    exec = {"model": "normal"}
+    mu_model, sigma_model = stats.norm.fit(actual_local_exec)
+    exec["mean"] = mu_model
+    exec["stderr"] = sigma_model
+    exec["quantiles"] = quantiles(actual_local_exec.flatten(), quantile_points)
+
+    params["local_exec"] = exec
+
     return params
 
   else:
@@ -186,7 +236,9 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
     params["model"] = "linear_reg"
     coefs = mechanism.prediction_model.sklearn_model.coef_
     intercept = mechanism.prediction_model.sklearn_model.intercept_
+    print(mechanism.prediction_model.sklearn_model.coef_)
     for i, parent in enumerate(parents):
+      print(parent, coefs[i])
       params["predecessors"].append({"name": parent, "coeff": coefs[i]})
     params["intercept"] = intercept
 
@@ -197,11 +249,119 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
     params["err_stddev"] = sigma_err
     params["quantiles"] = quantiles(residuals.flatten(), quantile_points)
 
+    exec = {"model": "normal"}
+    mu_model, sigma_model = stats.norm.fit(actual_local_exec)
+    exec["mean"] = mu_model
+    exec["stderr"] = sigma_model
+    exec["quantiles"] = quantiles(actual_local_exec.flatten(), quantile_points)
+
+    params["local_exec"] = exec
+
     return params
+
+def parse_state_graphs(topo_file):
+  """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
+  with open(topo_file) as f:
+    topo = json.load(f)
+  apis = {}
+  for service in topo["services"]:
+    for api in service["apis"]:
+      states = {}
+      for state in api.get("pfa") or []:
+        if state.get("gcm"):
+          edges = [(n["name"], l["link"]) for n in state["gcm"] for l in (n["causallinks"] or [])]
+          states[state["id"]] = (edges, state["isconcurrent"])
+      apis[api["id"]] = {"service": service["name"], "states": states}
+  return apis
+
+def mechanism_params(scm, target, frame, quantile_points):
+  model = scm.causal_mechanism(target).prediction_model
+  parents = get_ordered_predecessors(scm.graph, target)
+  residuals = frame[target].to_numpy() - model.predict(frame[parents].to_numpy()).reshape(-1)
+  if isinstance(model, MaxPredictionModel):
+    params = {"model": "concurrent_max",
+              "predecessors": [{"name": p, "coeff": model.max_coef_} for p in parents],
+              "intercept": model.intercept_}
+  else:
+    coefs = np.ravel(model.sklearn_model.coef_)
+    params = {"model": "linear_reg",
+              "predecessors": [{"name": p, "coeff": float(c)} for p, c in zip(parents, coefs)],
+              "intercept": float(np.ravel(model.sklearn_model.intercept_)[0])}
+  params["err_mean"] = float(residuals.mean())
+  params["err_stddev"] = float(residuals.std())
+  params["quantiles"] = quantiles(residuals, quantile_points)
+  return params
+
+def build_scm(edges, target, frame, concurrent):
+  graph = nx.DiGraph(edges)
+  scm = gcm.StructuralCausalModel(graph)
+  parents = get_ordered_predecessors(graph, target)
+  for p in parents:
+    scm.set_causal_mechanism(p, gcm.EmpiricalDistribution())
+  model = (MaxPredictionModel(list(range(len(parents))), []) if concurrent
+           else gcm.ml.create_linear_regressor())
+  scm.set_causal_mechanism(target, gcm.AdditiveNoiseModel(model))
+  # a KeyError here means the graph and the data disagree on a node name
+  gcm.fit(scm, frame[list(graph.nodes)])
+  return scm
+
+def fit_state(rows, edges, concurrent, quantile_points):
+  # one row per visit; a state's id fixes its exact set of calls, so no NaNs
+  frame = rows.pivot(index=["trace", "span"], columns="column", values="value")
+  scm = build_scm(edges, "__cost", frame, concurrent)
+  return mechanism_params(scm, "__cost", frame, quantile_points)
+
+def fit_start(rows, api, edges, quantile_points):
+  inv = ["trace", "span"]
+  local_exec, target = api + "_local_exec", api + "_latency"
+  frame = (rows[rows.state == "start"].pivot(index=inv, columns="column", values="value")
+           .rename(columns={"__local_exec": local_exec, "__latency": target}))
+  costs = rows[(rows.column == "__cost") & (rows.state != "leaf")].pivot(index=inv, columns="state", values="value")
+  costs.columns = [s + "__cost" for s in costs.columns]
+  frame = frame.join(costs).fillna(0)  # 0 = state not visited in that invocation
+
+  parents = [u for u, _ in edges]
+  frame = frame.reindex(columns=parents + [target], fill_value=0)  # a pfa state never visited after pruning
+  gap = frame[target] - frame[parents].sum(axis=1)
+  print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
+
+  scm = build_scm(edges, target, frame, concurrent=False)
+  params = mechanism_params(scm, target, frame, quantile_points)
+  values = frame[local_exec].to_numpy()
+  params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+  return params
 
 def main():
   args = parse_args()
-  
+  if args.causal_data:
+    fit_api_level(args)
+  if args.state_data:
+    fit_state_level(args)
+
+def fit_state_level(args):
+  df = pd.read_csv(args.state_data, dtype={"trace": str, "span": str})
+  graphs = parse_state_graphs(args.topology)
+  by_service = {}
+  for api, rows in df.groupby("api"):
+    if api not in graphs:
+      print("not in topology, skipped:", api)
+      continue
+    states = graphs[api]["states"]
+    start_edges, _ = states["start"]
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": []}
+    for state, (edges, concurrent) in states.items():
+      if state == "start":
+        continue
+      entry["states"].append({"name": state,
+                              **fit_state(rows[rows.state == state], edges, concurrent, args.quantile_points)})
+    by_service.setdefault(graphs[api]["service"], []).append(entry)
+
+  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()]}
+  with open(args.states_out, "w") as f:
+    json.dump(out, f, indent=4)
+
+
+def fit_api_level(args):
   data, overheads = clean_data(args.causal_data)
 
   services_info = {}
