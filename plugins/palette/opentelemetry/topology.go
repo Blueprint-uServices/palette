@@ -117,7 +117,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	stats := ss.Services[service_name]
 
 	// Get the operation level stats objects
-	api_name := sanitizeOpName(span.OperationName)
+	api_name := traceStats.APIName(span)
 	if _, ok := stats.APIs[api_name]; !ok {
 		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
@@ -143,7 +143,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	// Process the outgoing calls
 	for _, c := range children {
 		c_service := traceStats.ProcMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
+		child_opname := traceStats.APIName(c)
 		oc_id := getOutCallID(c_service, child_opname)
 
 		if _, ok := api_stats.OutCalls[oc_id]; !ok {
@@ -179,7 +179,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	closeState := func() {
 		names := make([]string, 0, len(pending_spans))
 		for _, p := range pending_spans {
-			names = append(names, getOutCallID(traceStats.ProcMap[p.Process], sanitizeOpName(p.OperationName)))
+			names = append(names, getOutCallID(traceStats.ProcMap[p.Process], traceStats.APIName(p)))
 		}
 		state_id := stateID(genStateID(names))
 		if _, ok := api_stats.FSM.States[state_id]; !ok {
@@ -197,9 +197,12 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 				first = iv.Start
 			}
 			last = max(last, iv.End)
+			ov, hasOv := traceStats.OutcallNetworkOverheads[p.SpanID]
 			visit.Outcalls = append(visit.Outcalls, StateVisitOutcall{
-				Callee:  sanitizeOpName(p.OperationName),
-				Latency: iv.End - iv.Start,
+				Callee:      traceStats.APIName(p),
+				Latency:     iv.End - iv.Start,
+				Overhead:    ov,
+				HasOverhead: hasOv,
 			})
 		}
 		visit.Cost = last - first
@@ -254,8 +257,11 @@ type TopologyGenerator struct {
 	// parsing raises an error.
 	MaxFilteredShare float64
 	// filtered holds the id of every excluded trace.
-	filteredMux sync.Mutex
-	filtered    []string
+	filteredMux   sync.Mutex
+	filtered      []string
+	SkewOverlapUs uint64
+	skewMux       sync.Mutex
+	skew          SkewStats
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -304,6 +310,9 @@ func (tg *TopologyGenerator) GenerateStateData(fname string) error {
 					seen := map[string]int{}
 					for _, oc := range v.Outcalls {
 						writer.Write(append(key(v.State), callNodeName(oc.Callee, seen), us(oc.Latency)))
+						if oc.HasOverhead {
+							writer.Write(append(key(v.State), oc.Callee+"_overhead", us(oc.Overhead)))
+						}
 					}
 				}
 			}
@@ -354,7 +363,11 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 	traceStats := make([]TraceStats, len(tf.Traces))
 	for i := range tf.Traces {
-		traceStats[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
+		traceStats[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs, tg.SkewOverlapUs)
+		tg.skewMux.Lock()
+		tg.skew.Add(traceStats[i].Skew)
+		tg.skewMux.Unlock()
+
 	}
 
 	// After the traceStats, because one of the checks reads the roles it assigns.
@@ -388,11 +401,11 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 		// Parse rows for causal data
 		for _, span := range t.Spans {
-			if span.Skipped() {
+			if span.Skipped() || span.Dropped {
 				continue
 			}
 
-			op := sanitizeOpName(span.OperationName)
+			op := traceStat.APIName(span)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]
@@ -482,6 +495,16 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 
 	close(ch)
 	wg.Wait()
+
+	tg.skewMux.Lock()
+	s := tg.skew
+	tg.skewMux.Unlock()
+	if s.Spans > 0 {
+		log.Printf("clock skew: truncated %d of %d spans (%.2f%% of span time), dropped %d spans (%.2f%%), relaxed %d sibling overlaps (%.3f%% of span time)",
+			s.Truncated, s.Spans, 100*float64(s.TruncatedUs)/float64(s.SpanUs),
+			s.Dropped, 100*float64(s.Dropped)/float64(s.Spans),
+			s.Relaxed, 100*float64(s.RelaxedUs)/float64(s.SpanUs))
+	}
 
 	if dropped := len(tg.FilterReport()); dropped > 0 {
 		seen := tg.TracesSeen.Load()

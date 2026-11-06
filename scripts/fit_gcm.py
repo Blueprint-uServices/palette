@@ -54,14 +54,15 @@ def clean_data(fname):
   df.to_csv("output.csv", index=False)
   return df, overheads
 
-def fit_overheads(overheads, quantile_points):
+def fit_overheads(observations, quantile_points):
   results = []
-  for col in overheads.columns:
-    values = overheads[col].dropna().to_numpy()
+  for name, values in observations:
+    values = np.asarray(values, dtype=float)
+    values = values[~np.isnan(values)]
     if len(values) == 0:
       continue
     results.append({
-      "name": col[:-len("_overhead")],
+      "name": name,
       "samples": int(len(values)),
       "mean": float(np.mean(values)),
       "stddev": float(np.std(values)),
@@ -325,6 +326,10 @@ def fit_start(rows, api, edges, quantile_points):
   gap = frame[target] - frame[parents].sum(axis=1)
   print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
 
+  if parents == [local_exec]:
+    values = frame[target].to_numpy()
+    return {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+
   scm = build_scm(edges, target, frame, concurrent=False)
   params = mechanism_params(scm, target, frame, quantile_points)
   values = frame[local_exec].to_numpy()
@@ -340,6 +345,8 @@ def main():
 
 def fit_state_level(args):
   df = pd.read_csv(args.state_data, dtype={"trace": str, "span": str})
+  is_overhead = df.column.str.endswith("_overhead")
+  overhead_rows, df = df[is_overhead], df[~is_overhead]
   graphs = parse_state_graphs(args.topology)
   by_service = {}
   for api, rows in df.groupby("api"):
@@ -356,7 +363,8 @@ def fit_state_level(args):
                               **fit_state(rows[rows.state == state], edges, concurrent, args.quantile_points)})
     by_service.setdefault(graphs[api]["service"], []).append(entry)
 
-  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()]}
+  observations = ((col[:-len("_overhead")], rows.value.to_numpy()) for col, rows in overhead_rows.groupby("column"))
+  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points)}
   with open(args.states_out, "w") as f:
     json.dump(out, f, indent=4)
 
@@ -388,7 +396,8 @@ def fit_api_level(args):
       services_info[service_name][api_name] = params
 
   # Parse services info into data format to be consumed by Go
-  gcm_params = {"services": [], "overheads": fit_overheads(overheads, args.quantile_points)}
+  observations = ((col[:-len("_overhead")], overheads[col].to_numpy()) for col in overheads.columns)
+  gcm_params = {"services": [], "overheads": fit_overheads(observations, args.quantile_points)}
   for service_name, apis in services_info.items():
     service = {"name": service_name, "apis": []}
     for api_name, params in apis.items():

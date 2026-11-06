@@ -44,24 +44,21 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 	log.Println("Topology has ", len(topo.Services), "services")
 
-	gcmInfo, err := topology.ParseGCMInfo(*causal_info_file_ptr)
-	if err != nil {
-		return services, err
-	}
-
-	// causal_info.json is parsed in both modes: the state-level fit has no
-	// overhead data, so the overhead table still comes from it.
 	log.Println("Creating composite workflow from", *composite_models_ptr, "level models")
 	var all_services []string
 	switch *composite_models_ptr {
 	case "api":
+		gcmInfo, err := topology.ParseGCMInfo(*causal_info_file_ptr)
+		if err != nil {
+			return services, err
+		}
 		all_services, err = palette.CreateCompositeWorkflow(spec, topo, gcmInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm)
 	case "state":
 		stateInfo, perr := topology.ParseGCMStateInfo(*state_info_file_ptr)
 		if perr != nil {
 			return services, perr
 		}
-		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, gcmInfo.Overheads, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm)
+		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm)
 	default:
 		return services, errors.New("unknown -composite_models " + *composite_models_ptr + ", valid options are: api, state")
 	}

@@ -1,6 +1,7 @@
 package opentelemetry
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -32,7 +33,7 @@ func buildGraph(spans []Span) map[string][]string {
 
 	g := make(map[string][]string)
 	for _, s := range spans {
-		if s.Skipped() {
+		if s.Skipped() || s.Dropped {
 			continue
 		}
 		if _, ok := g[s.SpanID]; !ok {
@@ -79,7 +80,9 @@ func spanRole(s Span, children []string) SpanRole {
 }
 
 // analyzeTrace classifies every span in a trace, marks the client halves, and measures what each caller observed
-func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
+func analyzeTrace(t *Trace, overheadUs uint64, skewOverlapUs uint64) TraceStats {
+	skew := correctClockSkew(t, skewOverlapUs)
+
 	procMap := make(map[string]string, len(t.Processes))
 	for pname, proc := range t.Processes {
 		procMap[pname] = sanitizeServiceName(proc.ServiceName)
@@ -118,18 +121,40 @@ func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
 		EffectiveSpanIntervals:  call_interval,
 		OutcallNetworkOverheads: overhead,
 		LocalExecs:              map[string]uint64{},
+		Skew:                    skew,
 	}
 }
 
-func sanitizeOpName(opname string) string {
-	s := strings.ReplaceAll(opname, "/", "")
-	s = strings.ReplaceAll(s, ".", "")
-	s = strings.ReplaceAll(s, " ", "_")
+var serviceNameRE = regexp.MustCompile(`^unknown_service:(.+?)(?:_service)?_proc(?:ess)?$`)
 
-	if s == "" {
-		s = "Base"
+func apiName(service string, opname string) string {
+	if m := serviceNameRE.FindStringSubmatch(service); m != nil {
+		service = m[1]
+	}
+	service = identifier(service)
+
+	op := identifier(strings.NewReplacer("/", "", ".", "").Replace(opname))
+	if op == "" {
+		op = "Base"
 	}
 
+	if strings.HasPrefix(strings.ToLower(op), strings.ToLower(service)) {
+		return upperFirst(op)
+	}
+	return upperFirst(service + "_" + upperFirst(op))
+}
+
+// identifier replaces characters that cannot appear in a Go identifier with an underscore.
+func identifier(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, s)
+}
+
+func upperFirst(s string) string {
 	r := []rune(s)
 	r[0] = unicode.ToUpper(r[0])
 	return string(r)
