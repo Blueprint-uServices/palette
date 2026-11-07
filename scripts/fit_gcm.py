@@ -306,11 +306,31 @@ def build_scm(edges, target, frame, concurrent):
   gcm.fit(scm, frame[list(graph.nodes)])
   return scm
 
+# Visits a concurrent state needs before its max model is fitted rather than
+# taken as structural.
+MIN_CONCURRENT_FIT = 20
+
+def structural_params(frame, target, parents, concurrent, quantile_points):
+  """The model the data defines, with nothing fitted: target = Σ parents, or
+  max(parents) for a concurrent state. The noise is whatever that leaves over:
+  zero for a start or a single call, the stagger between calls for a
+  concurrent state."""
+  combined = frame[parents].max(axis=1) if concurrent else frame[parents].sum(axis=1)
+  residuals = (frame[target] - combined).to_numpy()
+  return {"model": "concurrent_max" if concurrent else "linear_reg",
+          "predecessors": [{"name": p, "coeff": 1.0} for p in parents],
+          "intercept": 0.0,
+          "err_mean": float(residuals.mean()),
+          "err_stddev": float(residuals.std()),
+          "quantiles": quantiles(residuals, quantile_points)}
+
 def fit_state(rows, edges, concurrent, quantile_points):
   # one row per visit; a state's id fixes its exact set of calls, so no NaNs
   frame = rows.pivot(index=["trace", "span"], columns="column", values="value")
-  scm = build_scm(edges, "__cost", frame, concurrent)
-  return mechanism_params(scm, "__cost", frame, quantile_points)
+  if concurrent and len(frame) >= MIN_CONCURRENT_FIT:
+    scm = build_scm(edges, "__cost", frame, concurrent)
+    return mechanism_params(scm, "__cost", frame, quantile_points)
+  return structural_params(frame, "__cost", [u for u, _ in edges], concurrent, quantile_points)
 
 def fit_start(rows, api, edges, quantile_points):
   inv = ["trace", "span"]
@@ -330,8 +350,10 @@ def fit_start(rows, api, edges, quantile_points):
     values = frame[target].to_numpy()
     return {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
 
-  scm = build_scm(edges, target, frame, concurrent=False)
-  params = mechanism_params(scm, target, frame, quantile_points)
+  # latency = local_exec + Σ cost holds by construction. A regression on it
+  # can only recover the 1s and 0s, or, wherever the data breaks the identity,
+  # bend the coefficients to explain the break.
+  params = structural_params(frame, target, parents, False, quantile_points)
   values = frame[local_exec].to_numpy()
   params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
   return params

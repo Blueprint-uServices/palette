@@ -135,26 +135,6 @@ func (f *FSM) replace(tbr string, replacement string) {
 	}
 }
 
-func (f *FSM) drop(tbr string) {
-	for _, stat := range f.SStats {
-		if _, ok := stat.TransitionCounts[tbr]; ok {
-			delete(stat.TransitionCounts, tbr)
-		}
-	}
-}
-
-func (f *FSM) DropSparseState() {
-	for id := range f.States {
-		// start is kept however rarely the API ran: without it the API has no PFA
-		// and codegen calls a missing <api>_start.
-		if id != "start" && f.SStats[id].Count <= 5 {
-			delete(f.States, id)
-			delete(f.SStats, id)
-			f.drop(id)
-		}
-	}
-}
-
 // MergeDisjointSiblingStates unifies FSM states that represent the same
 // concurrent decision point but were split apart during trace parsing,
 // because topology.go's isConcurrent check only compares each span against
