@@ -80,6 +80,10 @@ func (node *dynamicWorkflowNode) GetInterface(ctx ir.BuildContext) (service.Serv
 }
 
 func (node *dynamicWorkflowNode) AddInterfaces(builder golang.ModuleBuilder) error {
+	// see GRPCPin
+	if err := builder.Require("google.golang.org/grpc", GRPCPin); err != nil {
+		return err
+	}
 	return node.AddToWorkspace(builder.Workspace())
 }
 

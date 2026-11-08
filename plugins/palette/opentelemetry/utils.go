@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -55,6 +56,41 @@ func buildGraph(spans []Span) map[string][]string {
 		}
 	}
 	return g
+}
+
+// ancestorAPIs maps every span in the trace's graph to the distinct APIs
+// above it, outermost first. A recursive call keeps its first appearance.
+// ancestorAPIs gives each span the distinct APIs above it, outermost first, and
+// the API of its immediate caller.
+func ancestorAPIs(ts TraceStats, spans map[string]Span) (map[string][]string, map[string]string) {
+	parent := make(map[string]string)
+	for p, cs := range ts.Graph {
+		for _, c := range cs {
+			parent[c] = p
+		}
+	}
+	out := make(map[string][]string, len(ts.Graph))
+	callers := make(map[string]string, len(ts.Graph))
+	for id := range ts.Graph {
+		if p, ok := parent[id]; ok {
+			callers[id] = ts.APIName(spans[p])
+		}
+		var chain []string
+		for p, ok := parent[id]; ok; p, ok = parent[p] {
+			chain = append(chain, ts.APIName(spans[p]))
+		}
+		slices.Reverse(chain)
+		seen := map[string]bool{}
+		distinct := chain[:0]
+		for _, a := range chain {
+			if !seen[a] {
+				seen[a] = true
+				distinct = append(distinct, a)
+			}
+		}
+		out[id] = distinct
+	}
+	return out, callers
 }
 
 // childOfParent returns a span's parent id from CHILD_OF reference

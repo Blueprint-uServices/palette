@@ -336,6 +336,10 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		info_map[getSanitizedServiceName(stateInfo.Services[i].Name)] = &stateInfo.Services[i]
 	}
 	G := workflowgen.NewStateCompositeGenerator(output_dir, pkgName)
+	if stateInfo.Class != nil {
+		slog.Info(fmt.Sprintf("Requests are class 1 (%s slow) with probability %.3f, per entry API %v", stateInfo.Class.Service, stateInfo.Class.P, stateInfo.Class.EntryP))
+		G.ClassP = stateInfo.Class.EntryP
+	}
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))

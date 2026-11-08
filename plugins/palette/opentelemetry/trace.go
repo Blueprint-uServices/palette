@@ -106,6 +106,10 @@ type TraceStats struct {
 	ProcMap map[string]string
 	Graph   map[string][]string
 	Skew    SkewStats
+	// Ancestors maps a span to the distinct APIs above it in Graph, outermost first.
+	Ancestors map[string][]string
+	// Callers maps a span to the API of its parent in Graph.
+	Callers map[string]string
 }
 
 func (ts TraceStats) APIName(s Span) string {

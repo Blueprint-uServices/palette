@@ -45,6 +45,8 @@ type StateVisit struct {
 
 type Invocation struct {
 	TraceID, SpanID string
+	Ancestors       []string // distinct APIs above this one in its call chain, outermost first
+	Caller          string   // the API that called this one, empty for a root
 	Latency         uint64
 	LocalExec       uint64
 	Visits          []StateVisit

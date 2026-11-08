@@ -77,7 +77,7 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Finished fitting causal model")
 
 	log.Println("Fitting state-level causal models")
-	err = gcm.FitStateModels(*topo_file_ptr, *state_data_file_ptr, *state_info_file_ptr, *quantile_points_ptr)
+	err = gcm.FitStateModels(*topo_file_ptr, *state_data_file_ptr, *state_info_file_ptr, *quantile_points_ptr, "")
 	if err != nil {
 		return services, err
 	}

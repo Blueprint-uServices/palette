@@ -111,7 +111,7 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	// A separate file, because the composite spec has to be given a model whose
 	// nodes are named after the topology it is generating from.
 	log.Println("Fitting causal model against the downscaled topology")
-	err = gcm.FitStateModels(*ds_topo_out_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr)
+	err = gcm.FitStateModels(*ds_topo_out_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr, *ds_topo_in_ptr)
 	if err != nil {
 		return services, err
 	}

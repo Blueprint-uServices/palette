@@ -18,6 +18,7 @@ import (
 	"github.com/blueprint-uservices/blueprint/plugins/opentelemetry"
 	"github.com/blueprint-uservices/blueprint/plugins/workflow"
 	"github.com/blueprint-uservices/blueprint/plugins/workload"
+	"github.com/blueprint-uservices/palette/plugins/palette"
 )
 
 // Wiring spec that represents the original configuration of the HotelReservation application.
@@ -104,6 +105,7 @@ func applyDefaults(spec wiring.WiringSpec, serviceName string, collectorName str
 	opentelemetry.Instrument(spec, serviceName, collectorName)
 	grpc.Deploy(spec, serviceName)
 	goproc.CreateProcess(spec, procName, serviceName)
+	palette.PinGRPC(spec, procName)
 	return linuxcontainer.CreateContainer(spec, ctrName, procName)
 }
 
@@ -118,5 +120,6 @@ func applyHTTPDefaults(spec wiring.WiringSpec, serviceName string, collectorName
 	opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, collectorName)
 	http.Deploy(spec, serviceName)
 	goproc.CreateProcess(spec, procName, serviceName)
+	palette.PinGRPC(spec, procName) // its gRPC clients of the other services
 	return linuxcontainer.CreateContainer(spec, ctrName, procName)
 }

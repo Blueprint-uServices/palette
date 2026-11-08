@@ -5,7 +5,9 @@ import pandas as pd
 import json
 import dowhy.gcm as gcm
 from dowhy.graph import get_ordered_predecessors
-from sklearn.linear_model import LinearRegression
+from collections import defaultdict
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.mixture import GaussianMixture
 import scipy.stats as stats
 
 
@@ -16,6 +18,7 @@ def parse_args():
   parser.add_argument('--out', type=str, help="Where to save the API-level fit")
   parser.add_argument('--state_data', type=str, help="Path to per-state csv file (state-level fit)")
   parser.add_argument('--states_out', type=str, help="Where to save the state-level fit")
+  parser.add_argument('--service_topology', type=str, help="Topology whose services group APIs for request class detection, when --topology has merged them (default: --topology)")
   parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
 
   return parser.parse_args()
@@ -275,41 +278,6 @@ def parse_state_graphs(topo_file):
       apis[api["id"]] = {"service": service["name"], "states": states}
   return apis
 
-def mechanism_params(scm, target, frame, quantile_points):
-  model = scm.causal_mechanism(target).prediction_model
-  parents = get_ordered_predecessors(scm.graph, target)
-  residuals = frame[target].to_numpy() - model.predict(frame[parents].to_numpy()).reshape(-1)
-  if isinstance(model, MaxPredictionModel):
-    params = {"model": "concurrent_max",
-              "predecessors": [{"name": p, "coeff": model.max_coef_} for p in parents],
-              "intercept": model.intercept_}
-  else:
-    coefs = np.ravel(model.sklearn_model.coef_)
-    params = {"model": "linear_reg",
-              "predecessors": [{"name": p, "coeff": float(c)} for p, c in zip(parents, coefs)],
-              "intercept": float(np.ravel(model.sklearn_model.intercept_)[0])}
-  params["err_mean"] = float(residuals.mean())
-  params["err_stddev"] = float(residuals.std())
-  params["quantiles"] = quantiles(residuals, quantile_points)
-  return params
-
-def build_scm(edges, target, frame, concurrent):
-  graph = nx.DiGraph(edges)
-  scm = gcm.StructuralCausalModel(graph)
-  parents = get_ordered_predecessors(graph, target)
-  for p in parents:
-    scm.set_causal_mechanism(p, gcm.EmpiricalDistribution())
-  model = (MaxPredictionModel(list(range(len(parents))), []) if concurrent
-           else gcm.ml.create_linear_regressor())
-  scm.set_causal_mechanism(target, gcm.AdditiveNoiseModel(model))
-  # a KeyError here means the graph and the data disagree on a node name
-  gcm.fit(scm, frame[list(graph.nodes)])
-  return scm
-
-# Visits a concurrent state needs before its max model is fitted rather than
-# taken as structural.
-MIN_CONCURRENT_FIT = 20
-
 def structural_params(frame, target, parents, concurrent, quantile_points):
   """The model the data defines, with nothing fitted: target = Σ parents, or
   max(parents) for a concurrent state. The noise is whatever that leaves over:
@@ -325,18 +293,150 @@ def structural_params(frame, target, parents, concurrent, quantile_points):
           "quantiles": quantiles(residuals, quantile_points)}
 
 def fit_state(rows, edges, concurrent, quantile_points):
-  # one row per visit; a state's id fixes its exact set of calls, so no NaNs
+  # one row per visit; a state's id fixes its exact set of calls, so no NaNs.
   frame = rows.pivot(index=["trace", "span"], columns="column", values="value")
-  if concurrent and len(frame) >= MIN_CONCURRENT_FIT:
-    scm = build_scm(edges, "__cost", frame, concurrent)
-    return mechanism_params(scm, "__cost", frame, quantile_points)
-  return structural_params(frame, "__cost", [u for u, _ in edges], concurrent, quantile_points)
+  parents = [u for u, _ in edges]
+  if not concurrent:
+    return structural_params(frame, "__cost", parents, False, quantile_points)
+  # A state's window is the gap-free union of its calls, so its cost lies
+  # between max(calls), all overlapping, and Σ calls, all in sequence. The
+  # share r of the way between them is how sequentially the calls ran: a
+  # property of the code's call order, so it holds when the calls slow down
+  # together, where a stagger sampled on its own does not. The noise is r.
+  mx = frame[parents].max(axis=1)
+  spread = frame[parents].sum(axis=1) - mx
+  r = ((frame["__cost"] - mx) / spread).where(spread > 1, 0).clip(0, 1).to_numpy()
+  return {"model": "concurrent_share",
+          "predecessors": [{"name": p, "coeff": 1.0} for p in parents],
+          "intercept": 0.0,
+          "err_mean": float(r.mean()),
+          "err_stddev": float(r.std()),
+          "quantiles": quantiles(r, quantile_points)}
 
-def fit_start(rows, api, edges, quantile_points):
+# Transitions out of a state need this many observations, and at least two
+# outcomes, before they are conditioned on the call chain.
+MIN_TRANSITION_FIT = 10
+# Inverse L2 strength of the transition models. Weak, because a calling
+# context often fixes the next state outright, and strong regularisation turns
+# a certain choice into a 94% one that compounds along the chain.
+TRANSITION_C = 1000
+END_STATE = "__end"
+ANCESTOR = "__ancestor__"
+CALLER = "__caller__"
+# Invocations from one caller needed before that caller gets its own noise table.
+MIN_CALLER_FIT = 30
+# A request class needs its two clusters this far apart (Ashman's D, means
+# apart over the pooled sd), and its smaller cluster this many requests.
+CLASS_MIN_D = 2.0
+MIN_CLASS_REQUESTS = 30
+# µs. Noise values below it all count as no work, so ratios of near-zero
+# values don't swamp a request's score.
+CLASS_FLOOR = 100
+
+def fit_transitions(rows):
+  """Per PFA state: P(next state | which APIs are above in the call chain), as a
+  multinomial logistic model on ancestor indicators. States the chain says
+  nothing about are left out and keep their fixed PFA probabilities."""
+  inv = ["trace", "span"]
+  anc = rows[rows.column.str.startswith(ANCESTOR)]
+  ancestors = anc.groupby(inv).column.agg(lambda c: frozenset(x[len(ANCESTOR):] for x in c)).to_dict()
+  steps = rows[rows.column == "__step"].sort_values(inv + ["value"])
+  paths = steps.groupby(inv).state.agg(list).to_dict()
+
+  observed = defaultdict(list)  # state -> [(ancestors, next state)]
+  for key in rows[(rows.state == "start") & (rows.column == "__latency")].set_index(inv).index:
+    chain = ancestors.get(key, frozenset())
+    prev = "start"
+    for state in paths.get(key, []) + [END_STATE]:
+      observed[prev].append((chain, state))
+      prev = state
+
+  models = []
+  for state, obs in observed.items():
+    labels = [nxt for _, nxt in obs]
+    if len(set(labels)) < 2 or len(obs) < MIN_TRANSITION_FIT:
+      continue
+    vocab = sorted({u for chain, _ in obs for u in chain})
+    X = np.array([[u in chain for u in vocab] for chain, _ in obs], dtype=float).reshape(len(obs), len(vocab))
+    varies = X.std(axis=0) > 0
+    if not varies.any():
+      continue
+    vocab, X = [u for u, v in zip(vocab, varies) if v], X[:, varies]
+    clf = LogisticRegression(C=TRANSITION_C, max_iter=2000).fit(X, labels)
+    if len(clf.classes_) == 2:
+      # sklearn fits a single logit for two outcomes: the first outcome's is 0
+      W = np.vstack([np.zeros(X.shape[1]), clf.coef_[0]])
+      b = [0.0, float(clf.intercept_[0])]
+    else:
+      W, b = clf.coef_, [float(x) for x in clf.intercept_]
+    used = np.abs(W).max(axis=0) > 1e-3
+    if not used.any():
+      continue
+    models.append({"state": state, "next": [str(c) for c in clf.classes_], "intercept": b,
+                   "indicators": [u for u, k in zip(vocab, used) if k],
+                   "weights": [[float(w) for w, k in zip(row, used) if k] for row in W]})
+  return models
+
+def is_leaf(api, graphs):
+  return [u for u, _ in graphs[api]["states"]["start"][0]] == [api + "_local_exec"]
+
+def detect_class(df, graphs, service_of):
+  """A request-wide regime: in some requests every API of one service runs slow
+  together. Per service, a request scores the mean log ratio of its
+  invocations' noise values (a leaf's latency, else its local exec) to the
+  median for that API and caller. Where these scores form two clearly separated
+  clusters, the slow one is request class 1. Returns (trace -> class, info) for
+  the clearest such service, or (None, None)."""
+  inv = ["trace", "span"]
+  st = df[(df.state == "start") & df.api.isin(graphs)]
+  v = st[st.column.isin(["__latency", "__local_exec"])].pivot(index=inv + ["api"], columns="column", values="value").reset_index()
+  caller = st[st.column.str.startswith(CALLER)].set_index(inv).column.rename("caller")
+  v = v.join(caller, on=inv)
+  v["caller"] = v.caller.fillna("")
+  leaf = v.api.map(lambda a: is_leaf(a, graphs))
+  x = np.maximum(v["__latency"].where(leaf, v["__local_exec"]), CLASS_FLOOR)
+  v["z"] = np.log(x / x.groupby([v.api, v.caller]).transform("median"))
+  v["service"] = v.api.map(service_of)
+
+  best = None
+  for service, g in v.groupby("service"):
+    score = g.groupby("trace").z.mean()
+    if len(score) < 2 * MIN_CLASS_REQUESTS:
+      continue
+    X = score.to_numpy().reshape(-1, 1)
+    gm = GaussianMixture(2, n_init=5, random_state=0).fit(X)
+    m, sd, w = gm.means_.ravel(), np.sqrt(gm.covariances_.ravel()), gm.weights_
+    D = abs(m[0] - m[1]) / np.sqrt((sd[0] ** 2 + sd[1] ** 2) / 2)
+    if D < CLASS_MIN_D or w.min() * len(score) < MIN_CLASS_REQUESTS:
+      continue
+    if best is None or D > best[0]:
+      slow = int(np.argmax(m))
+      labels = pd.Series((gm.predict_proba(X)[:, slow] > 0.5).astype(int), index=score.index)
+      best = (D, service, labels, float(np.exp(m[slow] - m[1 - slow])))
+
+  if best is None:
+    print("request class: none found")
+    return None, None
+  D, service, labels, ratio = best
+  # A request's class is drawn where it enters, so each entry API gets the share
+  # of its own requests in class 1. One whose requests don't reach the service
+  # gets none: its requests stay unclassed and draw from the pooled tables,
+  # as they were fitted.
+  root_of = v[v.caller == ""].drop_duplicates("trace").set_index("trace").api
+  per_entry = labels.groupby(root_of.reindex(labels.index)).agg(["mean", "size"])
+  entry_p = {api: float(r["mean"]) for api, r in per_entry.iterrows() if r["size"] >= MIN_CLASS_REQUESTS}
+  info = {"service": service, "p": float(labels.mean()), "entry_p": entry_p}
+  print(f"request class: {service} slow in {info['p']:.3f} of {len(labels)} requests, D={D:.2f}, x{ratio:.2f} its usual noise")
+  print(f"request class: per entry API {entry_p}")
+  return labels, info
+
+def fit_start(rows, api, edges, quantile_points, classes=None):
   inv = ["trace", "span"]
   local_exec, target = api + "_local_exec", api + "_latency"
   frame = (rows[rows.state == "start"].pivot(index=inv, columns="column", values="value")
            .rename(columns={"__local_exec": local_exec, "__latency": target}))
+  caller_cols = [c for c in frame.columns if c.startswith(CALLER)]
+  callers = frame[caller_cols].notna().idxmax(axis=1).where(frame[caller_cols].notna().any(axis=1)) if caller_cols else pd.Series(None, index=frame.index, dtype=object)
   costs = rows[(rows.column == "__cost") & (rows.state != "leaf")].pivot(index=inv, columns="state", values="value")
   costs.columns = [s + "__cost" for s in costs.columns]
   frame = frame.join(costs).fillna(0)  # 0 = state not visited in that invocation
@@ -346,16 +446,35 @@ def fit_start(rows, api, edges, quantile_points):
   gap = frame[target] - frame[parents].sum(axis=1)
   print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
 
+  # A leaf's work depends on who calls it, so each caller seen often enough gets
+  # its own table, and the pooled one covers the rest
+  def by_caller(values):
+    return {c[len(CALLER):]: quantiles(g.to_numpy(), quantile_points)
+            for c, g in values.groupby(callers) if len(g) >= MIN_CALLER_FIT}
+
+  # And on the request's class: each class seen often enough gets its own
+  # pooled and per-caller tables. Requests the detector could not label (they
+  # never reached its service) stay in the pooled tables only.
+  def tables(col):
+    out = {"by_caller": by_caller(frame[col])}
+    if classes is not None:
+      cls = frame.index.get_level_values("trace").map(classes)
+      out["by_class"] = {str(int(c)): {"quantiles": quantiles(g.to_numpy(), quantile_points), "by_caller": by_caller(g)}
+                         for c, g in frame[col].groupby(np.asarray(cls)) if len(g) >= MIN_CALLER_FIT}
+    return out
+
   if parents == [local_exec]:
     values = frame[target].to_numpy()
-    return {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+    return {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points),
+            **tables(target)}
 
   # latency = local_exec + Σ cost holds by construction. A regression on it
   # can only recover the 1s and 0s, or, wherever the data breaks the identity,
   # bend the coefficients to explain the break.
   params = structural_params(frame, target, parents, False, quantile_points)
   values = frame[local_exec].to_numpy()
-  params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+  params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points),
+                          **tables(local_exec)}
   return params
 
 def main():
@@ -370,6 +489,9 @@ def fit_state_level(args):
   is_overhead = df.column.str.endswith("_overhead")
   overhead_rows, df = df[is_overhead], df[~is_overhead]
   graphs = parse_state_graphs(args.topology)
+  grouping = parse_state_graphs(args.service_topology) if args.service_topology else graphs
+  service_of = {api: g["service"] for api, g in grouping.items()}
+  classes, class_info = detect_class(df, graphs, service_of)
   by_service = {}
   for api, rows in df.groupby("api"):
     if api not in graphs:
@@ -377,7 +499,8 @@ def fit_state_level(args):
       continue
     states = graphs[api]["states"]
     start_edges, _ = states["start"]
-    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": []}
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points, classes), "states": [],
+             "transitions": fit_transitions(rows)}
     for state, (edges, concurrent) in states.items():
       if state == "start":
         continue
@@ -386,7 +509,8 @@ def fit_state_level(args):
     by_service.setdefault(graphs[api]["service"], []).append(entry)
 
   observations = ((col[:-len("_overhead")], rows.value.to_numpy()) for col, rows in overhead_rows.groupby("column"))
-  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points)}
+  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points),
+         "class": class_info}
   with open(args.states_out, "w") as f:
     json.dump(out, f, indent=4)
 

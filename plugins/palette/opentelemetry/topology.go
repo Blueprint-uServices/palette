@@ -162,7 +162,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	prev_state := "start"
 	prev_stats := api_stats.FSM.SStats[prev_state]
 	prev_stats.Count += 1
-	inv := Invocation{TraceID: traceId, SpanID: span.SpanID, Latency: span.Duration, LocalExec: exec}
+	inv := Invocation{TraceID: traceId, SpanID: span.SpanID, Ancestors: traceStats.Ancestors[span.SpanID], Caller: traceStats.Callers[span.SpanID], Latency: span.Duration, LocalExec: exec}
 
 	var pending_spans []Span
 	var groupEnd uint64
@@ -297,7 +297,14 @@ func (tg *TopologyGenerator) GenerateStateData(fname string) error {
 				key := func(state string) []string { return []string{inv.TraceID, inv.SpanID, api_name, state} }
 				writer.Write(append(key("start"), "__local_exec", us(inv.LocalExec)))
 				writer.Write(append(key("start"), "__latency", us(inv.Latency)))
-				for _, v := range inv.Visits {
+				for _, a := range inv.Ancestors {
+					writer.Write(append(key("start"), "__ancestor__"+a, "1"))
+				}
+				if inv.Caller != "" {
+					writer.Write(append(key("start"), "__caller__"+inv.Caller, "1"))
+				}
+				for step, v := range inv.Visits {
+					writer.Write(append(key(v.State), "__step", strconv.Itoa(step)))
 					writer.Write(append(key(v.State), "__cost", us(v.Cost)))
 					seen := map[string]int{}
 					for _, oc := range v.Outcalls {
@@ -381,6 +388,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 		for _, span := range t.Spans {
 			span_map[span.SpanID] = span
 		}
+		traceStat.Ancestors, traceStat.Callers = ancestorAPIs(traceStat, span_map)
 
 		for spanid, children := range traceStat.Graph {
 			span := span_map[spanid]

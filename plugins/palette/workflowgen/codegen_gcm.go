@@ -128,7 +128,7 @@ func (m *modelArgs) PredecessorString(model string) (string, error) {
 			predecessors = append(predecessors, fmt.Sprintf("%v * baggage.Get(\"%s\")", p.Coefficient, p.Name))
 		}
 		return strings.Join(predecessors, "+"), nil
-	} else if model == "concurrent_max" {
+	} else if model == "concurrent_max" || model == "concurrent_share" {
 		var predecessors []string
 
 		for _, p := range m.Predecessors {
@@ -149,6 +149,16 @@ func (m *modelArgs) PredecessorString(model string) (string, error) {
 	} else {
 		return "", errors.New(fmt.Sprintf("Unknown model: %s", model))
 	}
+}
+
+// SpreadString is Σ calls - max(calls) of a concurrent_share state: how far
+// its cost can sit above max(calls), which its noise is a share of.
+func (m *modelArgs) SpreadString() string {
+	var terms []string
+	for _, p := range m.Predecessors {
+		terms = append(terms, fmt.Sprintf("%v * baggage.Get(\"%s\")", p.Coefficient, p.Name))
+	}
+	return fmt.Sprintf("%s - max(%s)", strings.Join(terms, "+"), strings.Join(terms, ","))
 }
 
 func (m *modelArgs) LocalExecCoefficient(apiName string) (float64, error) {
