@@ -89,3 +89,26 @@ func TestSampleSoftmax(t *testing.T) {
 		}
 	}
 }
+
+func TestChainQuantiles(t *testing.T) {
+	q := &ChainQuantiles{Base: []float64{10, 20}, Terms: []QuantileTerm{{ID: 7, Back: 1, Quantiles: []float64{100, 100}}, {ID: 9, Back: 2, Quantiles: []float64{0, -50}}}}
+	draw := func(c Chain) (lo, hi float64) {
+		ctx := withChain(c)
+		lo, hi = math.Inf(1), math.Inf(-1)
+		for i := 0; i < 2000; i++ {
+			v := q.Rand(ctx)
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
+		return
+	}
+	if lo, hi := draw(Chain{1, 2}); lo < 10 || hi > 20 {
+		t.Fatalf("no term active: [%v, %v]", lo, hi)
+	}
+	if lo, hi := draw(Chain{1, 7}); lo < 110 || hi > 120 {
+		t.Fatalf("caller term: [%v, %v]", lo, hi)
+	}
+	// caller 7 and grandparent 9: 110, 70 crosses and is sorted to 70, 110
+	if lo, hi := draw(Chain{9, 7}); lo < 70 || hi > 110 {
+		t.Fatalf("both terms: [%v, %v]", lo, hi)
+	}
+}

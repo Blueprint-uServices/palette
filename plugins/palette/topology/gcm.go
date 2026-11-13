@@ -24,9 +24,20 @@ type GCMPredecessorInfo struct {
 }
 
 type GCMLocalExecInfo struct {
-	Model     string    `json:"model"`
-	Mean      float64   `json:"mean"`
-	Stddev    float64   `json:"stderr"`
+	Model     string            `json:"model"`
+	Mean      float64           `json:"mean"`
+	Stddev    float64           `json:"stderr"`
+	Quantiles []float64         `json:"quantiles"`
+	Base      []float64         `json:"base,omitempty"`
+	Terms     []GCMQuantileTerm `json:"terms,omitempty"`
+}
+
+// GCMQuantileTerm is one term of a quantile-coefficient equation: its
+// quantiles are added, point by point, to the base quantiles when the API
+// Back steps up the call chain (1 the caller, 2 the grandparent) is API.
+type GCMQuantileTerm struct {
+	API       string    `json:"api"`
+	Back      int       `json:"back"`
 	Quantiles []float64 `json:"quantiles"`
 }
 
@@ -41,6 +52,8 @@ type GCMAPIInfo struct {
 	ErrStddev    float64              `json:"err_stddev"`
 	Quantiles    []float64            `json:"quantiles"`
 	Predecessors []GCMPredecessorInfo `json:"predecessors"`
+	Base         []float64            `json:"base,omitempty"`
+	Terms        []GCMQuantileTerm    `json:"terms,omitempty"`
 }
 
 type GCMServiceInfo struct {

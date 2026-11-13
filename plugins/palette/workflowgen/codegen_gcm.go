@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
@@ -118,6 +119,24 @@ type modelArgs struct {
 	NoiseMechanism string
 	Quantiles      []float64
 	Model          string
+	Base           []float64
+	Terms          []topology.GCMQuantileTerm
+}
+
+// TermsString renders quantile terms as a []gcm.QuantileTerm literal, each
+// API named by the id the chain carries for it.
+func (m *modelArgs) TermsString(terms []topology.GCMQuantileTerm) string {
+	var b strings.Builder
+	b.WriteString("[]gcm.QuantileTerm{")
+	for _, t := range terms {
+		q := make([]string, len(t.Quantiles))
+		for i, v := range t.Quantiles {
+			q[i] = strconv.FormatFloat(v, 'g', -1, 64)
+		}
+		fmt.Fprintf(&b, "\n\t\t{ID: %d, Back: %d, Quantiles: []float64{%s}}, // %s", apiID(t.API), t.Back, strings.Join(q, ", "), t.API)
+	}
+	b.WriteString("\n\t}")
+	return b.String()
 }
 
 func (m *modelArgs) PredecessorString(model string) (string, error) {
@@ -179,6 +198,8 @@ func (s *serviceGCMArgs) GetSamplerString(name string) (string, error) {
 			margs.Name = name
 			margs.Std = v.Stddev
 			margs.Quantiles = v.Quantiles
+			margs.Base = v.Base
+			margs.Terms = v.Terms
 			margs.NoiseMechanism = s.NoiseMechanism
 			return executeTemplateToString("normalSampler", normal_model_template, &margs)
 		} else if v.Model == "linear_reg" {
@@ -306,6 +327,10 @@ var normal_model_template = `
 	std_{{.Name}} := {{formatFloat .Std}}
 	quantiles_{{.Name}} := {{formatFloatSlice .Quantiles}}
 	work_{{.Name}}, err := gcm.NewNoise(ctx, "{{.NoiseMechanism}}", mean_{{.Name}}, std_{{.Name}}, quantiles_{{.Name}})
+    {{- if and .Terms (eq .NoiseMechanism "empirical")}}
+	// The caller and grandparent change the whole distribution
+	work_{{.Name}} = &gcm.ChainQuantiles{Base: {{formatFloatSlice .Base}}, Terms: {{.TermsString .Terms}}}
+	{{- end}}
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +356,11 @@ var lreg_model_template = `
 	if err != nil {
 		return nil, err
 	}
+    
+    {{- if and .LocalExec.Terms (eq .NoiseMechanism "empirical")}}
+	// The caller and grandparent change the whole local-exec distribution
+	work_{{.Name}}.LocalExec = &gcm.ChainQuantiles{Base: {{formatFloatSlice .LocalExec.Base}}, Terms: {{.TermsString .LocalExec.Terms}}}
+	{{- end}}
 `
 
 var concurrent_max_model_template = `
@@ -353,4 +383,8 @@ var concurrent_max_model_template = `
 	if err != nil {
 		return nil, err
 	}
+    {{- if and .LocalExec.Terms (eq .NoiseMechanism "empirical")}}
+	// The caller and grandparent change the whole local-exec distribution
+	work_{{.Name}}.LocalExec = &gcm.ChainQuantiles{Base: {{formatFloatSlice .LocalExec.Base}}, Terms: {{.TermsString .LocalExec.Terms}}}
+	{{- end}}
 `
