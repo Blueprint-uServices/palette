@@ -17,5 +17,6 @@ examples/*/wiring/trees/
 examples/*/wiring/build/
 examples/*/wiring/*-build/
 examples/*/wiring/composite/
+examples/*/wiring/composite_*/
 examples/*/wiring/workflow/
 examples/*/wiring/workloadgen/
