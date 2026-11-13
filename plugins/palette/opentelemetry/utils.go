@@ -1,6 +1,7 @@
 package opentelemetry
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -121,15 +122,36 @@ func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
 	}
 }
 
-func sanitizeOpName(opname string) string {
-	s := strings.ReplaceAll(opname, "/", "")
-	s = strings.ReplaceAll(s, ".", "")
-	s = strings.ReplaceAll(s, " ", "_")
+var serviceNameRE = regexp.MustCompile(`^unknown_service:(.+?)(?:_service)?_proc(?:ess)?$`)
 
-	if s == "" {
-		s = "Base"
+func apiName(service string, opname string) string {
+	if m := serviceNameRE.FindStringSubmatch(service); m != nil {
+		service = m[1]
+	}
+	service = identifier(service)
+
+	op := identifier(strings.NewReplacer("/", "", ".", "").Replace(opname))
+	if op == "" {
+		op = "Base"
 	}
 
+	if strings.HasPrefix(strings.ToLower(op), strings.ToLower(service)) {
+		return upperFirst(op)
+	}
+	return upperFirst(service + "_" + upperFirst(op))
+}
+
+// identifier replaces characters that cannot appear in a Go identifier with an underscore.
+func identifier(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, s)
+}
+
+func upperFirst(s string) string {
 	r := []rune(s)
 	r[0] = unicode.ToUpper(r[0])
 	return string(r)

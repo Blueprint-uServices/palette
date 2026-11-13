@@ -106,6 +106,10 @@ type TraceStats struct {
 	Graph   map[string][]string
 }
 
+func (ts TraceStats) APIName(s Span) string {
+	return apiName(ts.ProcMap[s.Process], s.OperationName)
+}
+
 func ParseTraceFile(filename string) (*TracesFile, error) {
 	var f TracesFile
 

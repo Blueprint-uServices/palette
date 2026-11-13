@@ -31,8 +31,10 @@ func (a *APIState) AddOutCalls(children []string) {
 }
 
 type StateVisitOutcall struct {
-	Callee  string
-	Latency uint64
+	Callee      string
+	Latency     uint64
+	Overhead    uint64
+	HasOverhead bool
 }
 
 type StateVisit struct {

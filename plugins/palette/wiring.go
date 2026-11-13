@@ -24,7 +24,7 @@ func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	s = strings.TrimSuffix(s, "_proc")
 	s = strings.TrimSuffix(s, "_process")
-	return s
+	return strings.ToLower(s)
 }
 
 func getAPINameFromCausalNode(s string) string {
@@ -297,8 +297,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-// stateInfo. Overheads come from the API-level fit.
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, overheads []topology.GCMNetworkOverheadInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -340,7 +339,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
-		err := G.Generate(spec, info_map[name], overheads, workload_mechanism, noise_mechanism)
+		err := G.Generate(spec, info_map[name], stateInfo.Overheads, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}

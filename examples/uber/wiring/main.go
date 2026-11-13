@@ -11,5 +11,9 @@ func main() {
 		name,
 		specs.Process,
 		specs.Default,
+		specs.Entrypoints,
+		specs.Prune,
+		specs.Downscale,
+		specs.Composite,
 	)
 }

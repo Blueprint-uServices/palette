@@ -95,7 +95,8 @@ type GCMStateServiceInfo struct {
 }
 
 type GCMStateInfo struct {
-	Services []GCMStateServiceInfo `json:"services"`
+	Services  []GCMStateServiceInfo    `json:"services"`
+	Overheads []GCMNetworkOverheadInfo `json:"overheads"`
 }
 
 func ParseGCMStateInfo(filename string) (*GCMStateInfo, error) {

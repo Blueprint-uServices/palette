@@ -117,7 +117,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	stats := ss.Services[service_name]
 
 	// Get the operation level stats objects
-	api_name := sanitizeOpName(span.OperationName)
+	api_name := traceStats.APIName(span)
 	if _, ok := stats.APIs[api_name]; !ok {
 		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
@@ -143,7 +143,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	// Process the outgoing calls
 	for _, c := range children {
 		c_service := traceStats.ProcMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
+		child_opname := traceStats.APIName(c)
 		oc_id := getOutCallID(c_service, child_opname)
 
 		if _, ok := api_stats.OutCalls[oc_id]; !ok {
@@ -179,7 +179,7 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 	closeState := func() {
 		names := make([]string, 0, len(pending_spans))
 		for _, p := range pending_spans {
-			names = append(names, getOutCallID(traceStats.ProcMap[p.Process], sanitizeOpName(p.OperationName)))
+			names = append(names, getOutCallID(traceStats.ProcMap[p.Process], traceStats.APIName(p)))
 		}
 		state_id := stateID(genStateID(names))
 		if _, ok := api_stats.FSM.States[state_id]; !ok {
@@ -197,9 +197,12 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 				first = iv.Start
 			}
 			last = max(last, iv.End)
+			ov, hasOv := traceStats.OutcallNetworkOverheads[p.SpanID]
 			visit.Outcalls = append(visit.Outcalls, StateVisitOutcall{
-				Callee:  sanitizeOpName(p.OperationName),
-				Latency: iv.End - iv.Start,
+				Callee:      traceStats.APIName(p),
+				Latency:     iv.End - iv.Start,
+				Overhead:    ov,
+				HasOverhead: hasOv,
 			})
 		}
 		visit.Cost = last - first
@@ -304,6 +307,9 @@ func (tg *TopologyGenerator) GenerateStateData(fname string) error {
 					seen := map[string]int{}
 					for _, oc := range v.Outcalls {
 						writer.Write(append(key(v.State), callNodeName(oc.Callee, seen), us(oc.Latency)))
+						if oc.HasOverhead {
+							writer.Write(append(key(v.State), oc.Callee+"_overhead", us(oc.Overhead)))
+						}
 					}
 				}
 			}
@@ -392,7 +398,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 				continue
 			}
 
-			op := sanitizeOpName(span.OperationName)
+			op := traceStat.APIName(span)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]
