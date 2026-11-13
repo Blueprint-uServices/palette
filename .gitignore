@@ -3,6 +3,9 @@
 # Editor and agent state
 .idea/
 
+# Python bytecode, written when fit_gcm.py imports gcm_fit
+__pycache__/
+
 # Palette pipeline outputs, in any example's wiring dir
 examples/*/wiring/causal_data*.csv
 examples/*/wiring/causal_info*.json
