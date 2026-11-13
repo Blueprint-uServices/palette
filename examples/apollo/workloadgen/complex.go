@@ -81,6 +81,26 @@ func (w *complexWldGen) RunMultiple_Mixed_Downstream(ctx context.Context) worklo
 	})
 }
 
+func (w *complexWldGen) RunChain_Based_Routing(ctx context.Context) workload.Stat {
+	return statWrapper(func() error { _, err := w.serviceA.Chain_Based_Routing(ctx); return err })
+}
+
+func (w *complexWldGen) RunChain_Based_Nested_Routing(ctx context.Context) workload.Stat {
+	return statWrapper(func() error { _, err := w.serviceA.Chain_Based_Nested_Routing(ctx); return err })
+}
+
+func (w *complexWldGen) RunChain_Based_LocalExec(ctx context.Context) workload.Stat {
+	return statWrapper(func() error { _, err := w.serviceA.Chain_Based_LocalExec(ctx); return err })
+}
+
+func (w *complexWldGen) RunMultiple_Pooled_Downstream(ctx context.Context) workload.Stat {
+	return statWrapper(func() error { _, err := w.serviceA.Multiple_Pooled_Downstream(ctx); return err })
+}
+
+func (w *complexWldGen) RunDeep_Chain(ctx context.Context) workload.Stat {
+	return statWrapper(func() error { _, err := w.serviceA.Deep_Chain(ctx); return err })
+}
+
 // -------------------- Run method --------------------
 
 func (w *complexWldGen) Run(ctx context.Context) error {

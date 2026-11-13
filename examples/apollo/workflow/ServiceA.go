@@ -16,16 +16,23 @@ type ServiceA interface {
 	Multiple_Conc_Downstream(ctx context.Context, prob int) (float64, error)
 	Multiple_Serial_Downstream(ctx context.Context, prob int) (float64, error)
 	Multiple_Mixed_Downstream(ctx context.Context, prob int) (float64, error)
+
+	Chain_Based_Routing(ctx context.Context) (float64, error)
+	Chain_Based_Nested_Routing(ctx context.Context) (float64, error)
+	Chain_Based_LocalExec(ctx context.Context) (float64, error)
+	Multiple_Pooled_Downstream(ctx context.Context) (float64, error)
+	Deep_Chain(ctx context.Context) (float64, error)
 }
 
 type ServiceAImpl struct {
 	serviceB ServiceB
 	serviceC ServiceC
 	serviceD ServiceD
+	serviceF ServiceF
 }
 
-func NewServiceAImpl(ctx context.Context, b ServiceB, c ServiceC, d ServiceD) (ServiceA, error) {
-	a := &ServiceAImpl{b, c, d}
+func NewServiceAImpl(ctx context.Context, b ServiceB, c ServiceC, d ServiceD, f ServiceF) (ServiceA, error) {
+	a := &ServiceAImpl{b, c, d, f}
 	go a.gcs()
 	return a, nil
 }
@@ -241,4 +248,76 @@ func (s *ServiceAImpl) Multiple_Mixed_Downstream(ctx context.Context, prob int) 
 	}
 	res += bConc + cConc + dConc
 	return res, nil
+}
+
+func direct() bool {
+	return rand.Intn(2) == 0
+}
+
+func (s *ServiceAImpl) Chain_Based_Routing(ctx context.Context) (float64, error) {
+	res := work(150)
+	var r float64
+	var err error
+	if direct() {
+		r, err = s.serviceB.Route(ctx, 1)
+	} else {
+		r, err = s.serviceF.Route(ctx)
+	}
+	return res + r, err
+}
+
+func (s *ServiceAImpl) Chain_Based_Nested_Routing(ctx context.Context) (float64, error) {
+	res := work(150)
+	var r float64
+	var err error
+	if direct() {
+		r, err = s.serviceB.Relay(ctx, 1)
+	} else {
+		r, err = s.serviceF.Relay(ctx)
+	}
+	return res + r, err
+}
+
+func (s *ServiceAImpl) Chain_Based_LocalExec(ctx context.Context) (float64, error) {
+	res := work(150)
+	var r float64
+	var err error
+	if direct() {
+		r, err = s.serviceB.Work(ctx, 1)
+	} else {
+		r, err = s.serviceF.Work(ctx)
+	}
+	return res + r, err
+}
+
+func (s *ServiceAImpl) Multiple_Pooled_Downstream(ctx context.Context) (float64, error) {
+	res := work(150)
+	calls := []func(context.Context) (float64, error){s.serviceD.Random, s.serviceB.Random, s.serviceC.Random}
+	pool := make(chan struct{}, 2)
+	results := make([]float64, len(calls))
+	errs := make([]error, len(calls))
+	var wg sync.WaitGroup
+	for i, call := range calls {
+		pool <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i], errs[i] = call(ctx)
+			<-pool
+		}()
+	}
+	wg.Wait()
+	for i := range calls {
+		if errs[i] != nil {
+			return res, errs[i]
+		}
+		res += results[i]
+	}
+	return res, nil
+}
+
+func (s *ServiceAImpl) Deep_Chain(ctx context.Context) (float64, error) {
+	res := work(150)
+	r, err := s.serviceB.Chain(ctx)
+	return res + r, err
 }

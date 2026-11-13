@@ -31,14 +31,18 @@ func makeTracingSpec(spec wiring.WiringSpec) ([]string, error) {
 		return linuxcontainer.Deploy(spec, serviceName)
 	}
 
-	serviceD := wf.Service[workflow.ServiceD](spec, "serviced")
-	serviceC := wf.Service[workflow.ServiceC](spec, "servicec")
-	serviceB := wf.Service[workflow.ServiceB](spec, "serviceb")
-	serviceA := wf.Service[workflow.ServiceA](spec, "servicea", serviceB, serviceC, serviceD)
+	serviceE := wf.Service[workflow.ServiceE](spec, "servicee")
+	serviceD := wf.Service[workflow.ServiceD](spec, "serviced", serviceE)
+	serviceC := wf.Service[workflow.ServiceC](spec, "servicec", serviceD, serviceE)
+	serviceB := wf.Service[workflow.ServiceB](spec, "serviceb", serviceC, serviceD, serviceE)
+	serviceF := wf.Service[workflow.ServiceF](spec, "servicef", serviceB)
+	serviceA := wf.Service[workflow.ServiceA](spec, "servicea", serviceB, serviceC, serviceD, serviceF)
 	apply_defaults(spec, serviceA)
 	apply_defaults(spec, serviceB)
 	apply_defaults(spec, serviceC)
 	apply_defaults(spec, serviceD)
+	apply_defaults(spec, serviceE)
+	apply_defaults(spec, serviceF)
 
 	wlgen := workload.Generator[workloadgen.ComplexWorkload](spec, "wlgen", serviceA)
 	services = append(services, wlgen)
