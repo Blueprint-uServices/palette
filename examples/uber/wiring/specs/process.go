@@ -21,6 +21,7 @@ var causal_data_file_ptr = flag.String("causal_data_file", "causal_data.csv", "N
 var causal_info_file_ptr = flag.String("causal_info_file", "causal_info.json", "Name of the file to hold fitted causal parameters")
 var quantile_points_ptr = flag.Int("quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
 var fit_gcm_ptr = flag.Bool("fit_gcm", true, "Fit the causal model after parsing. Off skips it, leaving just the topology and the causal data")
+var skew_overlap_us_ptr = flag.Uint64("skew_overlap_us", 1000, "CRISP sibling-overlap threshold in µs: siblings overlapping by less than this are taken as sequential. 0 disables it")
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",
@@ -42,6 +43,7 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	tg := opentelemetry.NewTopologyGenerator()
 	tg.MaxFilteredShare = *max_filtered_share_ptr
+	tg.SkewOverlapUs = *skew_overlap_us_ptr
 
 	dirs := strings.Split(*input_files_ptr, ",")
 	log.Println(dirs)

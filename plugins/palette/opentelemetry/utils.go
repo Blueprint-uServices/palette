@@ -33,7 +33,7 @@ func buildGraph(spans []Span) map[string][]string {
 
 	g := make(map[string][]string)
 	for _, s := range spans {
-		if s.Skipped() {
+		if s.Skipped() || s.Dropped {
 			continue
 		}
 		if _, ok := g[s.SpanID]; !ok {
@@ -80,7 +80,9 @@ func spanRole(s Span, children []string) SpanRole {
 }
 
 // analyzeTrace classifies every span in a trace, marks the client halves, and measures what each caller observed
-func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
+func analyzeTrace(t *Trace, overheadUs uint64, skewOverlapUs uint64) TraceStats {
+	skew := correctClockSkew(t, skewOverlapUs)
+
 	procMap := make(map[string]string, len(t.Processes))
 	for pname, proc := range t.Processes {
 		procMap[pname] = sanitizeServiceName(proc.ServiceName)
@@ -119,6 +121,7 @@ func analyzeTrace(t *Trace, overheadUs uint64) TraceStats {
 		EffectiveSpanIntervals:  call_interval,
 		OutcallNetworkOverheads: overhead,
 		LocalExecs:              map[string]uint64{},
+		Skew:                    skew,
 	}
 }
 
