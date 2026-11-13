@@ -101,6 +101,10 @@ type CausalSampler struct {
 	Noise                Noise
 	LocalExec            Noise
 	LocalExecCoefficient float64
+	// NoiseScale, if set, multiplies the noise: for a concurrent state, whose
+	// noise is the share of the way its cost sits from max(calls) to Σ calls,
+	// it is Σ - max
+	NoiseScale func(baggage *CausalBaggage) float64
 }
 
 func NewCausalSampler(
@@ -131,7 +135,11 @@ func (c *CausalSampler) Rand(ctx context.Context) float64 {
 	if err != nil {
 		log.Fatal("Fatal error: failed to get baggage!")
 	}
-	return c.CausalEqn(baggage) + c.Noise.Rand(ctx) + (c.LocalExecCoefficient * c.LocalExec.Rand(ctx))
+	scale := 1.0
+	if c.NoiseScale != nil {
+		scale = c.NoiseScale(baggage)
+	}
+	return c.CausalEqn(baggage) + scale*c.Noise.Rand(ctx) + (c.LocalExecCoefficient * c.LocalExec.Rand(ctx))
 }
 
 func NewStateSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float64, NoiseMechanism string, Noise_Mean float64, Noise_Stddev float64, Noise_Quantiles []float64) (*CausalSampler, error) {
