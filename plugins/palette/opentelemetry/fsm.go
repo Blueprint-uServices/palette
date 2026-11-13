@@ -48,6 +48,8 @@ type Invocation struct {
 	Latency         uint64
 	LocalExec       uint64
 	Visits          []StateVisit
+
+	Ancestors []string // distinct APIs above this one in its call chain, outermost first
 }
 
 type StateStats struct {

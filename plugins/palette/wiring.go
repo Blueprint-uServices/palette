@@ -297,7 +297,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -336,6 +336,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		info_map[getSanitizedServiceName(stateInfo.Services[i].Name)] = &stateInfo.Services[i]
 	}
 	G := workflowgen.NewStateCompositeGenerator(output_dir, pkgName)
+	G.ChainTransitions = chainTransitions
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))

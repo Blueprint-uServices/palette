@@ -7,6 +7,7 @@ from dowhy.graph import get_ordered_predecessors
 
 from .common import quantiles, fit_overheads
 from .models import ConcurrentShareModel, PartlyFixedLinearModel
+from .transitions import fit_transitions
 
 def parse_state_graphs(topo_file):
   """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
@@ -108,7 +109,7 @@ def fit_state_level(args):
       continue
     states = graphs[api]["states"]
     start_edges, _ = states["start"]
-    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": []}
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": [], "transitions": fit_transitions(rows)}
     for state, (edges, concurrent) in states.items():
       if state == "start":
         continue
