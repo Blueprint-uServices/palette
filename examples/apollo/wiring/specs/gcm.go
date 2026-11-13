@@ -28,7 +28,11 @@ func makeGCMSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {
 		services = append(services, serviceName)
-		opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		if serviceName == "servicea" {
+			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		} else {
+			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
+		}
 		http.Deploy(spec, serviceName)
 		goproc.Deploy(spec, serviceName)
 		return linuxcontainer.Deploy(spec, serviceName)
