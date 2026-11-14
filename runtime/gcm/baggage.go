@@ -75,3 +75,16 @@ func CopyBaggage(ctx context.Context) (*CausalBaggage, error) {
 func SetBaggage(ctx context.Context, baggage *CausalBaggage) context.Context {
 	return context.WithValue(ctx, CAUSAL_CONTEXT_KEY, baggage)
 }
+
+const REPLY_CONTEXT_KEY = "causal_reply"
+
+// WithReply gives each call its own reply baggage, so concurrent calls don't collide.
+func WithReply(ctx context.Context) (context.Context, *CausalBaggage) {
+	reply := NewCausalBaggage()
+	return context.WithValue(ctx, REPLY_CONTEXT_KEY, reply), reply
+}
+
+func GetReply(ctx context.Context) *CausalBaggage {
+	reply, _ := ctx.Value(REPLY_CONTEXT_KEY).(*CausalBaggage)
+	return reply
+}

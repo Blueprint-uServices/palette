@@ -60,6 +60,7 @@ func (node *GCMClientWrapper) genInterface(ctx ir.BuildContext) (*gocode.Service
 	i := gocode.CopyServiceInterface(fmt.Sprintf("%v_GCMClientWrapperInterface", iface.BaseName), module_ctx.Info().Name+"/"+node.outputPackage, iface)
 	for name, method := range i.Methods {
 		method.Arguments = method.Arguments[:len(method.Arguments)-1]
+		method.Returns = method.Returns[:len(method.Returns)-1]
 		i.Methods[name] = method
 	}
 	return i, nil
@@ -174,7 +175,14 @@ func New_{{.Name}}(ctx context.Context, client {{.ServerIfaceName}}) (*{{.Name}}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}) ({{RetVarsAndTypes $f "err error"}}) {
 	baggage, _ := gcm.GetBaggage(ctx)
 	bag_ctx := baggage.Serialize()
-	return handler.Client.{{$f.Name}}({{ArgVars $f "ctx"}}, bag_ctx)
+	var ret_baggage map[string]float64
+	{{RetVars $f "ret_baggage" "err"}} = handler.Client.{{$f.Name}}({{ArgVars $f "ctx"}}, bag_ctx)
+	if reply := gcm.GetReply(ctx); reply != nil {
+		for k, v := range ret_baggage {
+			reply.Set(k, v)
+		}
+	}
+	return
 }
 {{end}}
 `
