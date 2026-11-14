@@ -107,7 +107,8 @@ class QuantileTermsModel(gcm.causal_mechanisms.ConditionalStochasticModel):
   quantile of X has its own linear equation, so a parent can change the whole
   shape of X's distribution, not only shift it. With the parents one-hot
   levels of a single variable the equation is a table per level, and the
-  quantiles are read off directly; otherwise each is a quantile regression.
+  quantiles are read off directly; the same holds whenever the terms can fit
+  every combination of parents seen; otherwise each is a quantile regression.
   B holds b_0..b_p (columns) at each grid point (rows)."""
 
   def __init__(self, grid):
@@ -125,9 +126,22 @@ class QuantileTermsModel(gcm.causal_mechanisms.ConditionalStochasticModel):
                                          if X[:, j].any() else np.zeros_like(base)
                                          for j in range(X.shape[1])])
       return
+    cells, cell = np.unique(X, axis=0, return_inverse=True)
+    cell = np.ravel(cell)
+    A = np.column_stack([np.ones(len(cells)), cells])
+    if np.linalg.matrix_rank(A) == len(cells):
+      # If the terms can represent every observed parent combination,
+      # use each combination's empirical quantiles directly and solve for
+      # the coefficients. Unidentifiable terms receive a minimum-norm split.
+      Q = np.array([np.percentile(Y[cell == i], self.grid * 100) for i in range(len(cells))])
+      self.B = np.linalg.lstsq(A, Q, rcond=None)[0].T
+      return
+    # Identical rows enter the quantile loss alike: one row each, weighted by
+    # its count, gives the same solution with fewer constraints.
+    XY, w = np.unique(np.column_stack([X, Y]), axis=0, return_counts=True)
     rows = []
     for u in np.clip(self.grid, 0.005, 0.995):
-      m = QuantileRegressor(quantile=u, alpha=0, solver="highs").fit(X, Y)
+      m = QuantileRegressor(quantile=u, alpha=0, solver="highs").fit(XY[:, :-1], XY[:, -1], sample_weight=w)
       rows.append(np.concatenate([[m.intercept_], m.coef_]))
     self.B = np.array(rows)
 
