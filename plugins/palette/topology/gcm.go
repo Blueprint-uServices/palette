@@ -35,9 +35,11 @@ type GCMLocalExecInfo struct {
 // GCMQuantileTerm is one term of a quantile-coefficient equation: its
 // quantiles are added, point by point, to the base quantiles when the API
 // Back steps up the call chain (1 the caller, 2 the grandparent) is API.
+// Back 0 is any caller; a Slow term applies only in a slow request.
 type GCMQuantileTerm struct {
 	API       string    `json:"api"`
 	Back      int       `json:"back"`
+	Slow      bool      `json:"slow,omitempty"`
 	Quantiles []float64 `json:"quantiles"`
 }
 
@@ -119,6 +121,7 @@ type GCMStateServiceInfo struct {
 type GCMStateInfo struct {
 	Services  []GCMStateServiceInfo    `json:"services"`
 	Overheads []GCMNetworkOverheadInfo `json:"overheads"`
+	SlowShare float64                  `json:"slow_share,omitempty"` // share of requests that are slow; 0: no request level
 }
 
 func ParseGCMStateInfo(filename string) (*GCMStateInfo, error) {

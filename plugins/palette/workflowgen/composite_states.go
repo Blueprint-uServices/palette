@@ -21,6 +21,7 @@ type StateCompositeGenerator struct {
 	// model for it; off, every state keeps its fixed PFA probabilities.
 	ChainTransitions bool
 	ChainExecs       bool
+	SlowShare        float64 // share of requests that draw the slow level
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -66,7 +67,11 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 			choices[api.Name][t.State] = t
 		}
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices}
+	slowShare := g.SlowShare
+	if !g.ChainExecs {
+		slowShare = 0
+	}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShare}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
@@ -74,6 +79,7 @@ type stateCompositeArgs struct {
 	compositeArgs
 	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
 	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	SlowShare  float64
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -298,6 +304,9 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	}
 	baggage := gcm.NewCausalBaggage()
 	gcm.EnterRequest(in, baggage, {{$fsm.APIID $f.Name}})
+	{{- if $fsm.SlowShare}}
+	gcm.EnterLevel(in, baggage, {{$fsm.SlowShare}})
+	{{- end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {

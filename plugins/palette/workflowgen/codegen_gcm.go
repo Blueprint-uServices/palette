@@ -133,7 +133,7 @@ func (m *modelArgs) TermsString(terms []topology.GCMQuantileTerm) string {
 		for i, v := range t.Quantiles {
 			q[i] = strconv.FormatFloat(v, 'g', -1, 64)
 		}
-		fmt.Fprintf(&b, "\n\t\t{ID: %d, Back: %d, Quantiles: []float64{%s}}, // %s", apiID(t.API), t.Back, strings.Join(q, ", "), t.API)
+		fmt.Fprintf(&b, "\n\t\t{ID: %d, Back: %d, Slow: %t, Quantiles: []float64{%s}}, // %s", apiID(t.API), t.Back, t.Slow, strings.Join(q, ", "), t.API)
 	}
 	b.WriteString("\n\t}")
 	return b.String()

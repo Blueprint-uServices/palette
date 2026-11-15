@@ -338,6 +338,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 	G := workflowgen.NewStateCompositeGenerator(output_dir, pkgName)
 	G.ChainTransitions = chainTransitions
 	G.ChainExecs = chainExecs
+	G.SlowShare = stateInfo.SlowShare
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))

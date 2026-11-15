@@ -1,4 +1,4 @@
-"""Chain-dependent local exec: an API's local exec (or a leaf's latency) as a quantile equation over its caller and grandparent."""
+"""Chain-dependent local exec: an API's local exec (or a leaf's latency) as a quantile equation over its caller and grandparent, and the request's level."""
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -16,6 +16,8 @@ MIN_TERM = 30
 # their place next to the caller's, scoring by pinball loss on this grid.
 TERM_CV_GRID = np.linspace(0.05, 0.95, 19)
 TERM_FOLDS = 3
+# Held-out loss the request level's terms must save to be kept.
+MIN_LEVEL_GAIN = 0.02
 
 def chain_context(rows):
   """Per invocation (trace, span): its caller and grandparent, the last two of
@@ -30,42 +32,59 @@ def level_columns(labels, back):
   counts = pd.Series(labels).value_counts()
   levels = [l for l in counts.index[1:] if counts[l] >= MIN_TERM and l != ""]
   X = np.array([[x == l for l in levels] for x in labels], float).reshape(len(labels), len(levels))
-  return X, [(l, back) for l in levels]
+  return X, [(l, back, False) for l in levels]
 
 def pinball(Q, y, grid):
   d = y[:, None] - Q
   return float(np.mean(np.maximum(grid * d, (grid - 1) * d)))
 
-def chain_terms(values, keys, context, quantile_points):
+def slow_columns(X, terms, slow):
+  """X plus a slow column and one per caller seen in a slow request."""
+  cols, added = [slow], [("", 0, True)]
+  for j, (api, back, _) in enumerate(terms):
+    if back == 1 and (X[:, j] * slow).any():
+      cols.append(X[:, j] * slow)
+      added.append((api, back, True))
+  return np.column_stack([X] + cols), terms + added
+
+def held_out_loss(X, values, traces):
+  loss = 0.0
+  for tr, te in GroupKFold(TERM_FOLDS).split(values, values, traces):
+    m = QuantileTermsModel(TERM_CV_GRID)
+    m.fit(X[tr], values[tr])
+    loss += pinball(m.quantiles(X[te]), values[te], TERM_CV_GRID)
+  return loss
+
+def chain_terms(values, keys, context, quantile_points, slow=None, held_out=None):
   """The local-exec (or a leaf's latency) equation over the invocation's caller
-  and, where grouped cross-validation finds they help, grandparent: base
-  quantiles and terms, or None when no caller or grandparent has enough
-  invocations to differ from the base. The base goes under its own key, so the
-  pooled quantiles stay for a composite generated without the terms."""
+  and, where grouped cross-validation finds they help, grandparent and request
+  level: base quantiles and terms, or None when nothing has enough invocations
+  to differ from the base. The base goes under its own key, so the pooled
+  quantiles stay for a composite generated without the terms. held_out is the
+  level read without the invocation's own value, for the cross-validation."""
   callers = [context.get(k, ("", ""))[0] for k in keys]
   gps = [context.get(k, ("", ""))[1] for k in keys]
   Xc, tc = level_columns(callers, 1)
   Xg, tg = level_columns(gps, 2)
-  if not tc and not tg:
-    return None
   candidates = [(Xc, tc)]
   if tg:
     candidates.append((np.hstack([Xc, Xg]), tc + tg))
   traces = np.array([k[0] for k in keys])
   if len(candidates) > 1 and len(set(traces)) >= TERM_FOLDS:
-    loss = [0.0] * len(candidates)
-    for tr, te in GroupKFold(TERM_FOLDS).split(values, values, traces):
-      for i, (X, _) in enumerate(candidates):
-        m = QuantileTermsModel(TERM_CV_GRID)
-        m.fit(X[tr], values[tr])
-        loss[i] += pinball(m.quantiles(X[te]), values[te], TERM_CV_GRID)
-    X, terms = candidates[int(np.argmin(loss))]
+    X, terms = min(candidates, key=lambda c: held_out_loss(c[0], values, traces))
   else:
     X, terms = candidates[0]
+  if slow:
+    held = np.array([held_out.get(k, np.nan) for k in keys])
+    known = ~np.isnan(held)
+    if min((held[known] == 1).sum(), (held[known] == 0).sum()) >= MIN_TERM and len(set(traces[known])) >= TERM_FOLDS:
+      Xh, _ = slow_columns(X[known], terms, held[known])
+      if held_out_loss(Xh, values[known], traces[known]) < (1 - MIN_LEVEL_GAIN) * held_out_loss(X[known], values[known], traces[known]):
+        X, terms = slow_columns(X, terms, np.array([slow.get(k, 0.0) for k in keys]))
   if not terms:
     return None
   # The equation as a DoWhy mechanism: one parent per term
-  cols = [f"__back{b}__{a}" for a, b in terms]
+  cols = [f"__back{b}__{a}" + ("__slow" if s else "") for a, b, s in terms]
   frame = pd.DataFrame(X, columns=cols)
   frame["__x"] = values
   scm = gcm.StructuralCausalModel(nx.DiGraph([(c, "__x") for c in cols]))
@@ -76,5 +95,5 @@ def chain_terms(values, keys, context, quantile_points):
   B = scm.causal_mechanism("__x").B
   order = {p: i for i, p in enumerate(get_ordered_predecessors(scm.graph, "__x"))}
   return {"base": [round(float(v), 6) for v in B[:, 0]],
-          "terms": [{"api": a, "back": b, "quantiles": [round(float(v), 6) for v in B[:, 1 + order[c]]]}
-                    for (a, b), c in zip(terms, cols)]}
+          "terms": [{"api": a, "back": b, **({"slow": True} if s else {}), "quantiles": [round(float(v), 6) for v in B[:, 1 + order[c]]]}
+                    for (a, b, s), c in zip(terms, cols)]}
