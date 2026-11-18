@@ -9,6 +9,7 @@ from .common import quantiles, fit_overheads
 from .models import ConcurrentShareModel, PartlyFixedLinearModel
 from .transitions import fit_transitions
 from .chain_terms import chain_context, chain_terms
+from .request_level import request_levels
 
 def parse_state_graphs(topo_file):
   """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
@@ -74,7 +75,7 @@ def fit_state(rows, edges, concurrent, quantile_points):
   scm = build_scm(edges, "__cost", frame, concurrent)
   return mechanism_params(scm, "__cost", frame, quantile_points)
 
-def fit_start(rows, api, edges, quantile_points):
+def fit_start(rows, api, edges, quantile_points, context, slow, held_out):
   inv = ["trace", "span"]
   local_exec, target = api + "_local_exec", api + "_latency"
   frame = (rows[rows.state == "start"].pivot(index=inv, columns="column", values="value")
@@ -88,18 +89,17 @@ def fit_start(rows, api, edges, quantile_points):
   gap = frame[target] - frame[parents].sum(axis=1)
   print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
 
-  context = chain_context(rows)
   if parents == [local_exec]:
     values = frame[target].to_numpy()
     params = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-    params.update(chain_terms(values, list(frame.index), context, quantile_points) or {})
+    params.update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
     return params
 
   scm = build_scm(edges, target, frame, concurrent=False)
   params = mechanism_params(scm, target, frame, quantile_points)
   values = frame[local_exec].to_numpy()
   params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-  params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points) or {})
+  params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
   return params
 
 def fit_state_level(args):
@@ -107,6 +107,8 @@ def fit_state_level(args):
   is_overhead = df.column.str.endswith("_overhead")
   overhead_rows, df = df[is_overhead], df[~is_overhead]
   graphs = parse_state_graphs(args.topology)
+  context = chain_context(df)
+  slow, held_out, slow_share = request_levels(df, context)
   by_service = {}
   for api, rows in df.groupby("api"):
     if api not in graphs:
@@ -114,7 +116,7 @@ def fit_state_level(args):
       continue
     states = graphs[api]["states"]
     start_edges, _ = states["start"]
-    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": [], "transitions": fit_transitions(rows)}
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points, context, slow, held_out), "states": [], "transitions": fit_transitions(rows)}
     for state, (edges, concurrent) in states.items():
       if state == "start":
         continue
@@ -124,5 +126,7 @@ def fit_state_level(args):
 
   observations = ((col[:-len("_overhead")], rows.value.to_numpy()) for col, rows in overhead_rows.groupby("column"))
   out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points)}
+  if slow_share:
+    out["slow_share"] = slow_share
   with open(args.states_out, "w") as f:
     json.dump(out, f, indent=4)

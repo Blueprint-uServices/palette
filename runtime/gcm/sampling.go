@@ -153,9 +153,11 @@ func NewStateSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float
 
 // QuantileTerm is one term of ChainQuantiles: Quantiles are added when the
 // API Back steps up the chain (1 the caller, 2 the grandparent) has id ID.
+// Back 0 is any caller; a Slow term applies only in a slow request.
 type QuantileTerm struct {
 	ID        uint32
 	Back      int
+	Slow      bool
 	Quantiles []float64
 }
 
@@ -173,9 +175,10 @@ type ChainQuantiles struct {
 
 func (q *ChainQuantiles) Rand(ctx context.Context) float64 {
 	chain := ChainFrom(ctx)
+	slow := SlowFrom(ctx)
 	var v []float64
 	for _, t := range q.Terms {
-		if chain.Back(t.Back) != t.ID {
+		if (t.Back != 0 && chain.Back(t.Back) != t.ID) || (t.Slow && !slow) {
 			continue
 		}
 		if v == nil {
