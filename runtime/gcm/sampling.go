@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"math/rand"
+	"slices"
 
 	"gonum.org/v1/gonum/stat/distuv"
 )
@@ -148,4 +149,45 @@ func NewStateSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float
 		return nil, err
 	}
 	return &CausalSampler{CausalEqn: Eqn, Noise: n, LocalExec: ZeroNoise{}}, nil
+}
+
+// QuantileTerm is one term of ChainQuantiles: Quantiles are added when the
+// API Back steps up the chain (1 the caller, 2 the grandparent) has id ID.
+type QuantileTerm struct {
+	ID        uint32
+	Back      int
+	Quantiles []float64
+}
+
+// ChainQuantiles samples a quantile-coefficient equation,
+//
+//	x = Base(u) + Σ_j Terms[j].Quantiles(u) · 1[term j's API is at its place in the chain]
+//
+// so who called an invocation can change the whole shape of its distribution,
+// not only its location. Terms share the quantile grid of Base. Summed terms
+// can cross, so the invocation's quantiles are sorted before sampling.
+type ChainQuantiles struct {
+	Base  []float64
+	Terms []QuantileTerm
+}
+
+func (q *ChainQuantiles) Rand(ctx context.Context) float64 {
+	chain := ChainFrom(ctx)
+	var v []float64
+	for _, t := range q.Terms {
+		if chain.Back(t.Back) != t.ID {
+			continue
+		}
+		if v == nil {
+			v = slices.Clone(q.Base)
+		}
+		for i := range v {
+			v[i] += t.Quantiles[i]
+		}
+	}
+	if v == nil {
+		return sampleQuantiles(q.Base)
+	}
+	slices.Sort(v)
+	return sampleQuantiles(v)
 }

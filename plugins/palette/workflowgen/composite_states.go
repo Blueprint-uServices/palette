@@ -20,6 +20,7 @@ type StateCompositeGenerator struct {
 	// ChainTransitions routes a state on the call chain wherever the fit has a
 	// model for it; off, every state keeps its fixed PFA probabilities.
 	ChainTransitions bool
+	ChainExecs       bool
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -48,6 +49,9 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 	for _, api := range info.APIs {
 		start := api.Start
 		start.Name = api.Name
+		if !g.ChainExecs {
+			start.Terms, start.LocalExec.Terms = nil, nil
+		}
 		starts[api.Name] = start
 		states[api.Name] = make(map[string]topology.GCMAPIInfo)
 		for _, st := range api.States {

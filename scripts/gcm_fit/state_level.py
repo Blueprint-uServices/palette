@@ -8,6 +8,7 @@ from dowhy.graph import get_ordered_predecessors
 from .common import quantiles, fit_overheads
 from .models import ConcurrentShareModel, PartlyFixedLinearModel
 from .transitions import fit_transitions
+from .chain_terms import chain_context, chain_terms
 
 def parse_state_graphs(topo_file):
   """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
@@ -87,14 +88,18 @@ def fit_start(rows, api, edges, quantile_points):
   gap = frame[target] - frame[parents].sum(axis=1)
   print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
 
+  context = chain_context(rows)
   if parents == [local_exec]:
     values = frame[target].to_numpy()
-    return {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+    params = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+    params.update(chain_terms(values, list(frame.index), context, quantile_points) or {})
+    return params
 
   scm = build_scm(edges, target, frame, concurrent=False)
   params = mechanism_params(scm, target, frame, quantile_points)
   values = frame[local_exec].to_numpy()
   params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
+  params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points) or {})
   return params
 
 def fit_state_level(args):

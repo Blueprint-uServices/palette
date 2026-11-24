@@ -73,6 +73,15 @@ func ChainFrom(ctx context.Context) Chain {
 	return chainOf(b)
 }
 
+// Back is the id k steps up the chain: 1 the caller, 2 the caller's caller.
+// 0 when the chain is shorter.
+func (c Chain) Back(k int) uint32 {
+	if k < 1 || k > len(c) {
+		return 0
+	}
+	return c[len(c)-k]
+}
+
 // Has is 1 when id is in the chain, else 0, so it can stand in a linear score.
 func (c Chain) Has(id uint32) float64 {
 	for _, x := range c {
