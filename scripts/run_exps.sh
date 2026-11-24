@@ -46,7 +46,8 @@ for app in $apps; do
   esac
   for i in $(seq 0 "${REPEATS:-0}"); do
     log=$logs/${app}_$(date -u +%Y%m%dT%H%M%SZ).log
-    [ -n "$DRY" ] || docker builder prune -af > /dev/null   # builds fill the disk: start each run from an empty cache
+    # builds fill the disk: start each run from an empty build cache and no dangling images
+    [ -n "$DRY" ] || { docker builder prune -af > /dev/null; docker image prune -f > /dev/null; }
     python -u run_experiment.py "$exp" --stages "$stages" --clean --no-copy-traces ${DRY:+--dry-run} \
       --results-subdir "$subdir" --palette-repo "$repo" --note "$note" > "$log" 2>&1 \
       || failed+=("$app#$i")

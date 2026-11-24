@@ -257,8 +257,11 @@ type TopologyGenerator struct {
 	// parsing raises an error.
 	MaxFilteredShare float64
 	// filtered holds the id of every excluded trace.
-	filteredMux sync.Mutex
-	filtered    []string
+	filteredMux   sync.Mutex
+	filtered      []string
+	SkewOverlapUs uint64
+	skewMux       sync.Mutex
+	skew          SkewStats
 }
 
 func NewTopologyGenerator() *TopologyGenerator {
@@ -360,7 +363,11 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 	traceStats := make([]TraceStats, len(tf.Traces))
 	for i := range tf.Traces {
-		traceStats[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
+		traceStats[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs, tg.SkewOverlapUs)
+		tg.skewMux.Lock()
+		tg.skew.Add(traceStats[i].Skew)
+		tg.skewMux.Unlock()
+
 	}
 
 	// After the traceStats, because one of the checks reads the roles it assigns.
@@ -394,7 +401,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 
 		// Parse rows for causal data
 		for _, span := range t.Spans {
-			if span.Skipped() {
+			if span.Skipped() || span.Dropped {
 				continue
 			}
 
@@ -488,6 +495,16 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 
 	close(ch)
 	wg.Wait()
+
+	tg.skewMux.Lock()
+	s := tg.skew
+	tg.skewMux.Unlock()
+	if s.Spans > 0 {
+		log.Printf("clock skew: truncated %d of %d spans (%.2f%% of span time), dropped %d spans (%.2f%%), relaxed %d sibling overlaps (%.3f%% of span time)",
+			s.Truncated, s.Spans, 100*float64(s.TruncatedUs)/float64(s.SpanUs),
+			s.Dropped, 100*float64(s.Dropped)/float64(s.Spans),
+			s.Relaxed, 100*float64(s.RelaxedUs)/float64(s.SpanUs))
+	}
 
 	if dropped := len(tg.FilterReport()); dropped > 0 {
 		seen := tg.TracesSeen.Load()
