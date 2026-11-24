@@ -282,4 +282,9 @@ var state_cost_model_template = `
 	if err != nil {
 		return nil, err
 	}
+	{{- if eq .Model "concurrent_share"}}
+	cost_{{.Name}}.NoiseScale = func(baggage *gcm.CausalBaggage) float64 {
+		return {{.SpreadString}}
+	}
+	{{- end}}
 `

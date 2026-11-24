@@ -289,11 +289,6 @@ func (tg *TopologyGenerator) GenerateStateData(fname string) error {
 		service := tg.Stats.Services[service_name]
 		for _, api_name := range slices.Sorted(maps.Keys(service.APIs)) {
 			api := service.APIs[api_name]
-			fsm := api.FSM
-			if _, ok := fsm.States["start"]; !ok {
-				continue // API dropped as sparse
-			}
-
 			slices.SortFunc(api.Invocations, func(a, b Invocation) int {
 				return cmp.Or(cmp.Compare(a.TraceID, b.TraceID), cmp.Compare(a.SpanID, b.SpanID))
 			})
@@ -303,9 +298,6 @@ func (tg *TopologyGenerator) GenerateStateData(fname string) error {
 				writer.Write(append(key("start"), "__local_exec", us(inv.LocalExec)))
 				writer.Write(append(key("start"), "__latency", us(inv.Latency)))
 				for _, v := range inv.Visits {
-					if _, ok := fsm.States[v.State]; !ok {
-						continue // dropped by DropSparseState
-					}
 					writer.Write(append(key(v.State), "__cost", us(v.Cost)))
 					seen := map[string]int{}
 					for _, oc := range v.Outcalls {
@@ -545,7 +537,6 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				api.Outcalls = append(api.Outcalls, oc)
 			}
 			// Add API FSM
-			api_stats.FSM.DropSparseState()
 			for state, state_data := range api_stats.FSM.States {
 				stats := api_stats.FSM.SStats[state]
 				s := topology.State{}

@@ -69,7 +69,6 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 		return services, err
 	}
 
-	// After GenerateTopology, which drops sparse states the file must not hold.
 	err = tg.GenerateStateData(*ds_state_data_file_ptr)
 	if err != nil {
 		return services, err

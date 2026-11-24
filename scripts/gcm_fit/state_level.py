@@ -1,13 +1,12 @@
 """The state-level fit: per API, its start and one model per PFA state, from --state_data."""
 import json
 import networkx as nx
-import numpy as np
 import pandas as pd
 import dowhy.gcm as gcm
 from dowhy.graph import get_ordered_predecessors
 
 from .common import quantiles, fit_overheads
-from .models import MaxPredictionModel
+from .models import ConcurrentShareModel, PartlyFixedLinearModel
 
 def parse_state_graphs(topo_file):
   """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
@@ -25,22 +24,32 @@ def parse_state_graphs(topo_file):
   return apis
 
 def mechanism_params(scm, target, frame, quantile_points):
-  model = scm.causal_mechanism(target).prediction_model
   parents = get_ordered_predecessors(scm.graph, target)
-  residuals = frame[target].to_numpy() - model.predict(frame[parents].to_numpy()).reshape(-1)
-  if isinstance(model, MaxPredictionModel):
-    params = {"model": "concurrent_max",
-              "predecessors": [{"name": p, "coeff": model.max_coef_} for p in parents],
-              "intercept": model.intercept_}
+  mechanism = scm.causal_mechanism(target)
+  if isinstance(mechanism, ConcurrentShareModel):
+    noise = mechanism.shares
+    params = {"model": "concurrent_share",
+              "predecessors": [{"name": p, "coeff": 1.0} for p in parents],
+              "intercept": 0.0}
   else:
-    coefs = np.ravel(model.sklearn_model.coef_)
+    model = mechanism.prediction_model
+    noise = frame[target].to_numpy() - model.predict(frame[parents].to_numpy()).reshape(-1)
     params = {"model": "linear_reg",
-              "predecessors": [{"name": p, "coeff": float(c)} for p, c in zip(parents, coefs)],
-              "intercept": float(np.ravel(model.sklearn_model.intercept_)[0])}
-  params["err_mean"] = float(residuals.mean())
-  params["err_stddev"] = float(residuals.std())
-  params["quantiles"] = quantiles(residuals, quantile_points)
+              "predecessors": [{"name": p, "coeff": float(c)} for p, c in zip(parents, model.coef_)],
+              "intercept": model.intercept_}
+  params["err_mean"] = float(noise.mean())
+  params["err_stddev"] = float(noise.std())
+  params["quantiles"] = quantiles(noise, quantile_points)
   return params
+
+# Visits a state or start needs before any of its coefficients are learned;
+# below it the mechanism is the structural Σ of its parents.
+MIN_FIT_VISITS = 20
+# Visits in which a parent must be non-zero before its coefficient is learned.
+# A start's parents include every state of its API, and a state seen in only a
+# few invocations leaves its coefficient to those few rows, where the
+# regression can trade it against the other states visited there.
+MIN_COEF_VISITS = 5
 
 def build_scm(edges, target, frame, concurrent):
   graph = nx.DiGraph(edges)
@@ -48,9 +57,11 @@ def build_scm(edges, target, frame, concurrent):
   parents = get_ordered_predecessors(graph, target)
   for p in parents:
     scm.set_causal_mechanism(p, gcm.EmpiricalDistribution())
-  model = (MaxPredictionModel(list(range(len(parents))), []) if concurrent
-           else gcm.ml.create_linear_regressor())
-  scm.set_causal_mechanism(target, gcm.AdditiveNoiseModel(model))
+  if concurrent:
+    scm.set_causal_mechanism(target, ConcurrentShareModel())
+  else:
+    learn = [len(frame) >= MIN_FIT_VISITS and (frame[p] != 0).sum() >= MIN_COEF_VISITS for p in parents]
+    scm.set_causal_mechanism(target, gcm.AdditiveNoiseModel(PartlyFixedLinearModel(learn)))
   # a KeyError here means the graph and the data disagree on a node name
   gcm.fit(scm, frame[list(graph.nodes)])
   return scm
