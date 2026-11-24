@@ -28,13 +28,17 @@ def clean_data(fname):
   # Filter out the parent api from the col name
   df.columns = [col.split('-')[0] for col in df.columns]
 
+  overhead_cols = [col for col in df.columns if col.endswith("_overhead")]
+  overheads = df[overhead_cols].copy()
+  df = df.drop(columns=overhead_cols)
+
+  base_cols = [col for col in df.columns if not col.endswith("_call_latency")]
   # Add the columns indicating an api was called
-  original_cols = df.columns
-  for col in original_cols:
+  for col in base_cols:
     df[f"{col}_called"] = df[col].notna().astype(int)
 
   # Rename other columns to latency
-  rename_map = {col: f"{col}_latency" for col in original_cols}
+  rename_map = {col: f"{col}_latency" for col in base_cols}
   df.rename(columns=rename_map, inplace=True)
 
   # Set cells with no value to 0 because graphical causal model
@@ -42,7 +46,22 @@ def clean_data(fname):
   df.fillna(0, inplace=True)
 
   df.to_csv("output.csv", index=False)
-  return df
+  return df, overheads
+
+def fit_overheads(overheads, quantile_points):
+  results = []
+  for col in overheads.columns:
+    values = overheads[col].dropna().to_numpy()
+    if len(values) == 0:
+      continue
+    results.append({
+      "name": col[:-len("_overhead")],
+      "samples": int(len(values)),
+      "mean": float(np.mean(values)),
+      "stddev": float(np.std(values)),
+      "quantiles": quantiles(values, quantile_points),
+    })
+  return results
 
 def parse_causal_graphs(fname):
   graphs = {}
@@ -183,7 +202,7 @@ def get_params(api, causal_model, data, is_concurrent, quantile_points):
 def main():
   args = parse_args()
   
-  data = clean_data(args.causal_data)
+  data, overheads = clean_data(args.causal_data)
 
   services_info = {}
   graphs, concurrent_apis = parse_causal_graphs(args.topology)
@@ -209,7 +228,7 @@ def main():
       services_info[service_name][api_name] = params
 
   # Parse services info into data format to be consumed by Go
-  gcm_params = {"services": []}
+  gcm_params = {"services": [], "overheads": fit_overheads(overheads, args.quantile_points)}
   for service_name, apis in services_info.items():
     service = {"name": service_name, "apis": []}
     for api_name, params in apis.items():
