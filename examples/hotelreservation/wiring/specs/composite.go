@@ -22,6 +22,8 @@ var noise_mechanism_pfa_gcm = flag.String("noise_mech_composite", "gaussian", "M
 var composite_models_ptr = flag.String("composite_models", "api", "Causal models to generate from: api (causal_info_file) or state (state_info_file)")
 var chain_transitions_ptr = flag.Bool("chain_transitions", true, "Route states on the call chain where the fit has a model for it; false keeps the fixed PFA probabilities")
 var chain_execs_ptr = flag.Bool("chain_execs", true, "Sample local exec from the caller's and grandparent's terms where the fit has them; false keeps the pooled distribution")
+var trace_intervention_ptr = flag.Bool("trace_intervention", false, "Calls downscaling made local record their original client and server spans and spend the network overhead")
+var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Calls local in the original system record their server span")
 
 var Composite = cmdbuilder.SpecOption{
 	Name:        "composite",
@@ -73,7 +75,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		if perr != nil {
 			return services, perr
 		}
-		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", entryService, *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr)
+		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", entryService, *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr, *trace_intervention_ptr, *trace_local_calls_ptr)
 	default:
 		return services, errors.New("unknown -composite_models " + *composite_models_ptr + ", valid options are: api, state")
 	}

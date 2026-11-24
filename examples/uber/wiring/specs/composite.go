@@ -21,6 +21,8 @@ var workload_mechanism_composite = flag.String("work_mech_composite", "sleep", "
 var noise_mechanism_composite = flag.String("noise_mech_composite", "empirical", "Mechanism to use for causal sampler noise (gaussian/empirical/none)")
 var chain_transitions_ptr = flag.Bool("chain_transitions", true, "Route states on the call chain where the fit has a model for it; false keeps the fixed PFA probabilities")
 var chain_execs_ptr = flag.Bool("chain_execs", true, "Sample local exec from the caller's and grandparent's terms where the fit has them; false keeps the pooled distribution")
+var trace_intervention_ptr = flag.Bool("trace_intervention", false, "Calls downscaling made local record their original client and server spans and spend the network overhead")
+var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Calls local in the original system record their server span")
 
 var Composite = cmdbuilder.SpecOption{
 	Name:        "composite",
@@ -59,7 +61,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Creating composite workflow")
 
 	all_services, err := palette.CreateStateCompositeWorkflow(spec, topo, gcmStateInfo, "./workflow", "workflow", "workflow",
-		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite, *chain_transitions_ptr, *chain_execs_ptr)
+		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite, *chain_transitions_ptr, *chain_execs_ptr, *trace_intervention_ptr, *trace_local_calls_ptr)
 	if err != nil {
 		return services, err
 	}

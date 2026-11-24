@@ -24,6 +24,8 @@ type Outcall struct {
 	MsgSize        int64
 	IsLocal        bool
 	InjectOverhead bool
+	OriginIface    string // callee's interface before merging (-trace_intervention)
+	OwnIface       string // callee's original interface (-trace_local_calls)
 }
 
 type APIInfo struct {

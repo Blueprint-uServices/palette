@@ -19,6 +19,7 @@ type Vertex struct {
 	Id         string
 	Name       string
 	Partition  string
+	Origin     string
 	Outgoing   map[string]*Edge
 	Incoming   map[string]*Edge
 	Properties map[string]float64
@@ -95,9 +96,14 @@ func (tm *TopologyModifier) Init() error {
 		partition := Partition{Id: service.Name, FullId: fullName, Vertices: make(map[string]*Vertex)}
 		// Create vertices
 		for _, api := range service.APIs {
+			origin := api.Origin
+			if origin == "" {
+				origin = service.Name
+			}
 			vertex := Vertex{Id: api.ID,
 				Name:       api.Name,
 				Partition:  service.Name,
+				Origin:     origin,
 				Outgoing:   make(map[string]*Edge),
 				Incoming:   make(map[string]*Edge),
 				Properties: make(map[string]float64),
@@ -297,11 +303,12 @@ func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
 			vertex := partition.Vertices[vertex_id]
 
 			api := API{
-				Name:  vertex.Name,
-				ID:    vertex.Id,
-				Calls: int(vertex.Properties["calls"]),
-				Exec:  vertex.Properties["exec"],
-				PFA:   vertex.PFA,
+				Name:   vertex.Name,
+				ID:     vertex.Id,
+				Origin: vertex.Origin,
+				Calls:  int(vertex.Properties["calls"]),
+				Exec:   vertex.Properties["exec"],
+				PFA:    vertex.PFA,
 			}
 
 			edge_ids := make([]string, 0, len(vertex.Outgoing))
@@ -311,13 +318,17 @@ func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
 			sort.Strings(edge_ids)
 			for _, edge_id := range edge_ids {
 				edge := vertex.Outgoing[edge_id]
-				api.Outcalls = append(api.Outcalls, Outcall{
+				outcall := Outcall{
 					Probability:    int(edge.Properties["probability"]),
 					ServiceName:    edge.DstVertex.Partition,
 					APIName:        edge.DstVertex.Name,
 					ID:             edge.DstVertex.Id,
 					InjectOverhead: edge.InjectOverhead,
-				})
+				}
+				if edge.InjectOverhead {
+					outcall.Origin = edge.DstVertex.Origin
+				}
+				api.Outcalls = append(api.Outcalls, outcall)
 			}
 
 			for _, node := range vertex.GCM {

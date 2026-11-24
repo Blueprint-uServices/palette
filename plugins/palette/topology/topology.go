@@ -12,11 +12,13 @@ type Outcall struct {
 	APIName        string `json:"api"`
 	ID             string `json:"id"`
 	InjectOverhead bool   `json:"inject_overhead,omitempty"`
+	Origin         string `json:"origin,omitempty"` // callee's service before merging, on edges merging made local
 }
 
 type API struct {
 	Name     string       `json:"name"`
 	ID       string       `json:"id"`
+	Origin   string       `json:"origin,omitempty"` // API's service before any merge
 	Calls    int          `json:"calls"`
 	Exec     float64      `json:"exec"`
 	Outcalls []Outcall    `json:"children"`

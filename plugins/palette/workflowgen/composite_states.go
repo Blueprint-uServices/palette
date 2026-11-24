@@ -141,8 +141,9 @@ type stateCall struct {
 
 type stateCompositeStateArgs struct {
 	stateArgs
-	Calls  []stateCall
-	Choice *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	WorkMech string // how a merged call spends its gap: the run's work mechanism
+	Calls    []stateCall
+	Choice   *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
 }
 
 type stateCostModel struct {
@@ -192,6 +193,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Name = funcs[state.ID]
 		args.ID = state.ID
 		args.ResultSize = info.ResultSize
+		args.WorkMech = f.WorkloadMechanism
 		if t, ok := f.Choices[apiName][state.ID]; ok {
 			choice, err := newChoice(t, funcs, apiName)
 			if err != nil {
@@ -347,12 +349,28 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		defer wg.Done()
 		start := time.Now()
 		call_ctx, reply := gcm.WithReply(ctx)
+		{{if and $c.IsLocal $c.OriginIface -}}
+		gap, err := gcm.LocalCall(call_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}", {{$.Receiver}}OverheadTable, {{if eq $.WorkMech "mmul"}}gcm.DoWorkMMul{{else}}gcm.DoWorkSleep{{end}}, func(ctx context.Context) error {
+			_, err := handler.{{$c.APIName}}(ctx, make([]byte, {{$c.MsgSize}}))
+			return err
+		})
+		{{- else if and $c.IsLocal $c.OwnIface -}}
+		err := gcm.LocalSpan(call_ctx, "{{$c.OwnIface}}", "{{$c.APIName}}", func(ctx context.Context) error {
+			_, err := handler.{{$c.APIName}}(ctx, make([]byte, {{$c.MsgSize}}))
+			return err
+		})
+		{{- else -}}
 		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
+		{{- end}}
 		if err != nil {
 			err_chan <- err
 			return
 		}
+		{{if and $c.IsLocal $c.OriginIface -}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3 - gap) + gap
+		{{- else -}}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		{{- end}}
 	}()
 	{{end -}}
 	wg.Wait()
