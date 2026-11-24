@@ -19,6 +19,7 @@ import (
 var workload_mechanism_pfa_gcm = flag.String("work_mech_composite", "mmul", "Mechanism to use for workload in PFA+GCM mode (mmul/sleep)")
 var noise_mechanism_pfa_gcm = flag.String("noise_mech_composite", "empirical", "Mechanism to use for causal sampler noise (gaussian/empirical/none)")
 var composite_models_ptr = flag.String("composite_models", "api", "Causal models to generate from: api (causal_info_file) or state (state_info_file)")
+var chain_transitions_ptr = flag.Bool("chain_transitions", true, "Route states on the call chain where the fit has a model for it; false keeps the fixed PFA probabilities")
 var workload_service_composite = flag.String("workload_service", "", "Service to drive the workload against. Defaults to the topology's entry service, which keeps working after interventions rename services.")
 
 var Composite = cmdbuilder.SpecOption{
@@ -32,7 +33,11 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {
 		services = append(services, serviceName)
-		opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		if serviceName == "servicea" {
+			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
+		} else {
+			opentelemetry.Instrument(spec, serviceName, jaeger_collector)
+		}
 		http.Deploy(spec, serviceName)
 		goproc.Deploy(spec, serviceName)
 		return linuxcontainer.Deploy(spec, serviceName)
@@ -58,7 +63,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		if perr != nil {
 			return services, perr
 		}
-		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm)
+		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr)
 	default:
 		return services, errors.New("unknown -composite_models " + *composite_models_ptr + ", valid options are: api, state")
 	}

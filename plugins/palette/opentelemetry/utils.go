@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -162,4 +163,33 @@ func upperFirst(s string) string {
 
 func sanitizeServiceName(name string) string {
 	return strings.ReplaceAll(name, "-", "_")
+}
+
+// ancestorAPIs gives each span the distinct APIs above it, outermost first.
+// A recursive call keeps its first appearance.
+func ancestorAPIs(ts TraceStats, spans map[string]Span) map[string][]string {
+	parent := make(map[string]string)
+	for p, cs := range ts.Graph {
+		for _, c := range cs {
+			parent[c] = p
+		}
+	}
+	out := make(map[string][]string, len(ts.Graph))
+	for id := range ts.Graph {
+		var chain []string
+		for p, ok := parent[id]; ok; p, ok = parent[p] {
+			chain = append(chain, ts.APIName(spans[p]))
+		}
+		slices.Reverse(chain)
+		seen := map[string]bool{}
+		distinct := chain[:0]
+		for _, a := range chain {
+			if !seen[a] {
+				seen[a] = true
+				distinct = append(distinct, a)
+			}
+		}
+		out[id] = distinct
+	}
+	return out
 }

@@ -1,5 +1,6 @@
 import argparse
 
+import dowhy.gcm as gcm
 from gcm_fit.api_level import fit_api_level
 from gcm_fit.state_level import fit_state_level
 
@@ -16,6 +17,7 @@ def parse_args():
 
 def main():
   args = parse_args()
+  gcm.config.disable_progress_bars()
   if args.causal_data:
     fit_api_level(args)
   if args.state_data:

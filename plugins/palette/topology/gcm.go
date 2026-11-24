@@ -83,10 +83,19 @@ func ParseGCMInfo(filename string) (*GCMInfo, error) {
 	return &info, nil
 }
 
+type GCMTransitionInfo struct {
+	State      string      `json:"state"`
+	Next       []string    `json:"next"`
+	Intercept  []float64   `json:"intercept"`
+	Indicators []string    `json:"indicators"`
+	Weights    [][]float64 `json:"weights"`
+}
+
 type GCMStateAPIInfo struct {
-	Name   string       `json:"name"`
-	Start  GCMAPIInfo   `json:"start"`
-	States []GCMAPIInfo `json:"states"`
+	Name        string              `json:"name"`
+	Start       GCMAPIInfo          `json:"start"`
+	States      []GCMAPIInfo        `json:"states"`
+	Transitions []GCMTransitionInfo `json:"transitions"`
 }
 
 type GCMStateServiceInfo struct {

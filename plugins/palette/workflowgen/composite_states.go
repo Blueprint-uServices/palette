@@ -2,7 +2,9 @@ package workflowgen
 
 import (
 	"fmt"
+	"hash/fnv"
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/plugins/golang/gogen"
@@ -15,10 +17,13 @@ import (
 // start model over those costs.
 type StateCompositeGenerator struct {
 	Generator
+	// ChainTransitions routes a state on the call chain wherever the fit has a
+	// model for it; off, every state keeps its fixed PFA probabilities.
+	ChainTransitions bool
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
-	return &StateCompositeGenerator{Generator{Outdir: outdir, PackageName: packageName}}
+	return &StateCompositeGenerator{Generator: Generator{Outdir: outdir, PackageName: packageName}}
 }
 
 func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMStateServiceInfo, overheads []topology.GCMNetworkOverheadInfo, workloadMechanism string, noiseMechanism string) error {
@@ -39,6 +44,7 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 	// GetSamplerString and SamplerType work unchanged.
 	starts := make(map[string]topology.GCMAPIInfo)
 	states := make(map[string]map[string]topology.GCMAPIInfo)
+	choices := make(map[string]map[string]topology.GCMTransitionInfo)
 	for _, api := range info.APIs {
 		start := api.Start
 		start.Name = api.Name
@@ -47,14 +53,74 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 		for _, st := range api.States {
 			states[api.Name][st.Name] = st
 		}
+
+		if !g.ChainTransitions {
+			continue
+		}
+		choices[api.Name] = make(map[string]topology.GCMTransitionInfo)
+		for _, t := range api.Transitions {
+			choices[api.Name][t.State] = t
+		}
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
 type stateCompositeArgs struct {
 	compositeArgs
-	StateInfos map[string]map[string]topology.GCMAPIInfo // api -> state id -> cost model
+	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
+	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+}
+
+// apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
+func apiID(name string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	return h.Sum32()
+}
+
+// APIID is apiID for the templates: the id an API's invocations record as
+// __self, so their callees can append it to their chain.
+func (f *stateCompositeArgs) APIID(apiName string) uint32 {
+	return apiID(apiName)
+}
+
+// choiceOption is one possible next state: its score as a Go expression over
+// the chain, and the state function to enter, or "" for leaving the API.
+type choiceOption struct {
+	Score string
+	Func  string
+}
+
+type choiceArgs struct {
+	Options []choiceOption
+}
+
+func newChoice(t topology.GCMTransitionInfo, funcs map[string]string, apiName string) (*choiceArgs, error) {
+	if len(t.Next) != len(t.Intercept) || len(t.Next) != len(t.Weights) {
+		return nil, fmt.Errorf("transition model of state %s of %s is malformed", t.State, apiName)
+	}
+	c := &choiceArgs{}
+	for i, next := range t.Next {
+		var b strings.Builder
+		b.WriteString(strconv.FormatFloat(t.Intercept[i], 'g', -1, 64))
+		for j, w := range t.Weights[i] {
+			if w == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, " + %s*chain.Has(%d)", strconv.FormatFloat(w, 'g', -1, 64), apiID(t.Indicators[j]))
+		}
+		opt := choiceOption{Score: b.String()}
+		if next != "__end" {
+			fn, ok := funcs[next]
+			if !ok {
+				return nil, fmt.Errorf("transition of state %s of %s leads to unknown state %s", t.State, apiName, next)
+			}
+			opt.Func = fn
+		}
+		c.Options = append(c.Options, opt)
+	}
+	return c, nil
 }
 
 // stateCall is one call of a state, with the node name it is recorded under.
@@ -65,7 +131,8 @@ type stateCall struct {
 
 type stateCompositeStateArgs struct {
 	stateArgs
-	Calls []stateCall
+	Calls  []stateCall
+	Choice *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
 }
 
 type stateCostModel struct {
@@ -107,6 +174,13 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Name = funcs[state.ID]
 		args.ID = state.ID
 		args.ResultSize = info.ResultSize
+		if t, ok := f.Choices[apiName][state.ID]; ok {
+			choice, err := newChoice(t, funcs, apiName)
+			if err != nil {
+				return "", err
+			}
+			args.Choice = choice
+		}
 		// The state's calls are the nodes of its graph that feed __cost.
 		for _, n := range state.GCM {
 			if len(n.Links) != 1 || n.Links[0].Target != "__cost" {
@@ -206,7 +280,12 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	api_start := time.Now()
+	in, err := gcm.GetBaggage(ctx)
+	if err != nil {
+		return []byte{}, err
+	}
 	baggage := gcm.NewCausalBaggage()
+	gcm.EnterRequest(in, baggage, {{$fsm.APIID $f.Name}})
 	ctx = gcm.SetBaggage(ctx, baggage)
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {
@@ -264,7 +343,19 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	{{end -}}
 	baggage.Set("{{.ID}}__cost", handler.cost_{{.Name}}.Rand(ctx))
 	{{- end}}
+	{{- if .Choice}}
+	chain := gcm.ChainFrom(ctx)
+	switch gcm.SampleSoftmax(rand.Float64(), []float64{
+		{{range .Choice.Options}}{{.Score}},
+		{{end -}}
+	}) {
+	{{range $i, $o := .Choice.Options}}{{if $o.Func}}case {{$i}}:
+		return handler.{{$o.Func}}(ctx, args)
+	{{end}}{{end -}}
+	}
+	{{- else}}
 	{{- .GenerateTransitions}}
+	{{- end}}
 
 	res := make([]byte, {{.ResultSize}})
 	return res, nil
