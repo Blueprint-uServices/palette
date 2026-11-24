@@ -1,1 +1,22 @@
 .vscode/
+
+# Editor and agent state
+.idea/
+
+# Python bytecode, written when fit_gcm.py imports gcm_fit
+__pycache__/
+
+# Palette pipeline outputs, in any example's wiring dir
+examples/*/wiring/causal_data*.csv
+examples/*/wiring/causal_info*.json
+examples/*/wiring/topology_*.json
+examples/*/wiring/trace_filter.json
+examples/*/wiring/output.csv
+examples/*/wiring/latencies/
+examples/*/wiring/trees/
+examples/*/wiring/build/
+examples/*/wiring/*-build/
+examples/*/wiring/composite/
+examples/*/wiring/composite_*/
+examples/*/wiring/workflow/
+examples/*/wiring/workloadgen/

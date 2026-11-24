@@ -16,4 +16,5 @@ type State struct {
 	Outcalls     []FSMOutcall `json:"outcalls"`
 	Count        int64        `json:"count"`
 	Transitions  []Transition `json:"transitions"`
+	GCM          []CausalNode `json:"gcm,omitempty"`
 }

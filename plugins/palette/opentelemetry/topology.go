@@ -1,11 +1,13 @@
 package opentelemetry
 
 import (
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,12 +31,13 @@ func getOutCallID(serviceName string, APIName string) string {
 }
 
 type APIStats struct {
-	Name     string
-	ID       string
-	Calls    int
-	Execs    []float64
-	OutCalls map[string]*OutcallStats
-	FSM      *FSM
+	Name        string
+	ID          string
+	Calls       int
+	Execs       []float64
+	OutCalls    map[string]*OutcallStats
+	FSM         *FSM
+	Invocations []Invocation
 }
 
 func (a *APIStats) CalcExec() float64 {
@@ -101,11 +104,11 @@ func findIntervalGaps(base Interval, children []Interval) []Interval {
 	return result
 }
 
-func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]string) {
+func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, traceStats TraceStats) {
 	ss.m.Lock()
 	defer ss.m.Unlock()
 	// Get the corresponding service name from the process
-	service_name := procMap[span.Process]
+	service_name := traceStats.ProcMap[span.Process]
 
 	// Get the stats object associated with the service
 	if _, ok := ss.Services[service_name]; !ok {
@@ -114,7 +117,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	stats := ss.Services[service_name]
 
 	// Get the operation level stats objects
-	api_name := sanitizeOpName(span.OperationName)
+	api_name := traceStats.APIName(span)
 	if _, ok := stats.APIs[api_name]; !ok {
 		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
@@ -127,7 +130,7 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 	itvl := Interval{Start: span.StartTime, End: end_time}
 	child_itvls := []Interval{}
 	for _, c := range children {
-		iv := Interval{Start: c.StartTime, End: c.StartTime + c.Duration}
+		iv := traceStats.EffectiveSpanIntervals[c.SpanID]
 		child_itvls = append(child_itvls, iv)
 	}
 
@@ -139,8 +142,8 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 
 	// Process the outgoing calls
 	for _, c := range children {
-		c_service := procMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
+		c_service := traceStats.ProcMap[c.Process]
+		child_opname := traceStats.APIName(c)
 		oc_id := getOutCallID(c_service, child_opname)
 
 		if _, ok := api_stats.OutCalls[oc_id]; !ok {
@@ -152,59 +155,77 @@ func (ss *SystemStats) AddSpan(span Span, children []Span, procMap map[string]st
 
 	// Sort all children based on start time
 	slices.SortFunc(children, func(a Span, b Span) int {
-		if a.StartTime < b.StartTime {
-			return -1
-		}
-		return 1
+		return cmp.Compare(traceStats.EffectiveSpanIntervals[a.SpanID].Start, traceStats.EffectiveSpanIntervals[b.SpanID].Start)
 	})
-	isConcurrent := func(s1 *Span, s2 *Span) bool {
-		if s1 == nil || s2 == nil {
-			return true
-		}
-		return s2.StartTime < (s1.StartTime + s1.Duration)
-	}
 
 	// Start from the existing start state
 	prev_state := "start"
 	prev_stats := api_stats.FSM.SStats[prev_state]
 	prev_stats.Count += 1
-	var prev_span *Span
-	var pending_children []string
-	for _, c := range children {
-		c_service := procMap[c.Process]
-		child_opname := sanitizeOpName(c.OperationName)
-		oc_id := getOutCallID(c_service, child_opname)
-		if isConcurrent(prev_span, &c) {
-			pending_children = append(pending_children, oc_id)
-		} else {
-			state_id := genStateID(pending_children)
-			if _, ok := api_stats.FSM.States[state_id]; !ok {
-				concurrency := len(pending_children) > 1
-				new_state := newAPIState(state_id, concurrency)
-				new_state.AddOutCalls(pending_children)
-				api_stats.FSM.AddNewState(new_state)
-			}
+	inv := Invocation{TraceID: traceId, SpanID: span.SpanID, Latency: span.Duration, LocalExec: exec}
 
-			// Update transition from previous state to this new state
-			api_stats.FSM.UpdateStateCounts(prev_state, state_id, pending_children)
+	var pending_spans []Span
+	var groupEnd uint64
 
-			// Reset pending children
-			pending_children = []string{oc_id}
-			prev_state = state_id
+	seen := map[string]int{}
+	stateID := func(base string) string {
+		seen[base]++
+		if seen[base] == 1 {
+			return base
 		}
+		return base + "#" + strconv.Itoa(seen[base])
+	}
 
-		prev_span = &c
+	closeState := func() {
+		names := make([]string, 0, len(pending_spans))
+		for _, p := range pending_spans {
+			names = append(names, getOutCallID(traceStats.ProcMap[p.Process], traceStats.APIName(p)))
+		}
+		state_id := stateID(genStateID(names))
+		if _, ok := api_stats.FSM.States[state_id]; !ok {
+			new_state := newAPIState(state_id, len(pending_spans) > 1)
+			new_state.AddOutCalls(names)
+			api_stats.FSM.AddNewState(new_state)
+		}
+		api_stats.FSM.UpdateStateCounts(prev_state, state_id, names)
+
+		visit := StateVisit{State: state_id}
+		var first, last uint64
+		for i, p := range pending_spans {
+			iv := traceStats.EffectiveSpanIntervals[p.SpanID]
+			if i == 0 || iv.Start < first {
+				first = iv.Start
+			}
+			last = max(last, iv.End)
+			ov, hasOv := traceStats.OutcallNetworkOverheads[p.SpanID]
+			visit.Outcalls = append(visit.Outcalls, StateVisitOutcall{
+				Callee:      traceStats.APIName(p),
+				Latency:     iv.End - iv.Start,
+				Overhead:    ov,
+				HasOverhead: hasOv,
+			})
+		}
+		visit.Cost = last - first
+		inv.Visits = append(inv.Visits, visit)
+
+		prev_state = state_id
 	}
-	final_state_id := genStateID(pending_children)
-	if _, ok := api_stats.FSM.States[final_state_id]; !ok {
-		concurrency := len(pending_children) > 1
-		final_state := newAPIState(final_state_id, concurrency)
-		final_state.AddOutCalls(pending_children)
-		api_stats.FSM.AddNewState(final_state)
+
+	for _, c := range children {
+		iv := traceStats.EffectiveSpanIntervals[c.SpanID]
+		if len(pending_spans) > 0 && iv.Start >= groupEnd {
+			closeState()
+			pending_spans = nil
+			groupEnd = 0
+		}
+		pending_spans = append(pending_spans, c)
+		groupEnd = max(groupEnd, iv.End)
 	}
-	api_stats.FSM.UpdateStateCounts(prev_state, final_state_id, pending_children)
+	closeState()
+	api_stats.Invocations = append(api_stats.Invocations, inv)
 
 	api_stats.Execs = append(api_stats.Execs, float64(exec))
+	traceStats.LocalExecs[span.SpanID] = exec
 }
 
 type CSVCol struct {
@@ -250,6 +271,55 @@ func NewTopologyGenerator() *TopologyGenerator {
 	return tg
 }
 
+func (tg *TopologyGenerator) GenerateStateData(fname string) error {
+	file, err := os.Create(fname)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	writer := csv.NewWriter(file)
+	writer.Write([]string{"trace", "span", "api", "state", "column", "value"})
+	us := func(v uint64) string { return strconv.FormatUint(v, 10) }
+
+	for _, service_name := range slices.Sorted(maps.Keys(tg.Stats.Services)) {
+		service := tg.Stats.Services[service_name]
+		for _, api_name := range slices.Sorted(maps.Keys(service.APIs)) {
+			api := service.APIs[api_name]
+			fsm := api.FSM
+			if _, ok := fsm.States["start"]; !ok {
+				continue // API dropped as sparse
+			}
+
+			slices.SortFunc(api.Invocations, func(a, b Invocation) int {
+				return cmp.Or(cmp.Compare(a.TraceID, b.TraceID), cmp.Compare(a.SpanID, b.SpanID))
+			})
+
+			for _, inv := range api.Invocations {
+				key := func(state string) []string { return []string{inv.TraceID, inv.SpanID, api_name, state} }
+				writer.Write(append(key("start"), "__local_exec", us(inv.LocalExec)))
+				writer.Write(append(key("start"), "__latency", us(inv.Latency)))
+				for _, v := range inv.Visits {
+					if _, ok := fsm.States[v.State]; !ok {
+						continue // dropped by DropSparseState
+					}
+					writer.Write(append(key(v.State), "__cost", us(v.Cost)))
+					seen := map[string]int{}
+					for _, oc := range v.Outcalls {
+						writer.Write(append(key(v.State), callNodeName(oc.Callee, seen), us(oc.Latency)))
+						if oc.HasOverhead {
+							writer.Write(append(key(v.State), oc.Callee+"_overhead", us(oc.Overhead)))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	writer.Flush()
+	return writer.Error()
+}
+
 func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 	file, err := os.Create(fname)
 	if err != nil {
@@ -288,17 +358,17 @@ func (tg *TopologyGenerator) GenerateCausalData(fname string) error {
 }
 
 func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
-	analysis := make([]traceAnalysis, len(tf.Traces))
+	traceStats := make([]TraceStats, len(tf.Traces))
 	for i := range tf.Traces {
-		analysis[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
+		traceStats[i] = analyzeTrace(&tf.Traces[i], tg.NetworkOverheadUs)
 	}
 
-	// After the analysis, because one of the checks reads the roles it assigns.
+	// After the traceStats, because one of the checks reads the roles it assigns.
 	markUnusableTraces(tf.Traces)
 
 	for i := range tf.Traces {
 		t := &tf.Traces[i]
-		analysis := analysis[i]
+		traceStat := traceStats[i]
 
 		tg.TracesSeen.Add(1)
 		if t.Skipped {
@@ -313,23 +383,22 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			span_map[span.SpanID] = span
 		}
 
-		for spanid, children := range analysis.Graph {
+		for spanid, children := range traceStat.Graph {
 			span := span_map[spanid]
 			children_spans := []Span{}
 			for _, c := range children {
 				children_spans = append(children_spans, span_map[c])
 			}
-			tg.Stats.AddSpan(span, children_spans, analysis.ProcMap)
+			tg.Stats.AddSpan(t.TraceID, span, children_spans, traceStat)
 		}
 
 		// Parse rows for causal data
 		for _, span := range t.Spans {
-			// A skipped span is the caller waiting, not work any service did.
 			if span.Skipped() {
 				continue
 			}
 
-			op := sanitizeOpName(span.OperationName)
+			op := traceStat.APIName(span)
 
 			tg.CausalData.Mux.Lock()
 			_, ok := tg.CausalData.Rows[t.TraceID]
@@ -342,15 +411,22 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			tg.CausalData.Rows[t.TraceID].Cols[op] = col
 			tg.CausalData.ColNames[op] = true
 
+			span_interval := traceStat.EffectiveSpanIntervals[span.SpanID]
+
 			call_col := op + "_call_latency"
-			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: analysis.CallLatency[span.SpanID]}
+			tg.CausalData.Rows[t.TraceID].Cols[call_col] = CSVCol{Name: call_col, Value: span_interval.End - span_interval.Start}
 			tg.CausalData.ColNames[call_col] = true
 
-			if ov, ok := analysis.Overhead[span.SpanID]; ok {
+			if ov, ok := traceStat.OutcallNetworkOverheads[span.SpanID]; ok {
 				ov_col := op + "_overhead"
 				tg.CausalData.Rows[t.TraceID].Cols[ov_col] = CSVCol{Name: ov_col, Value: ov}
 				tg.CausalData.ColNames[ov_col] = true
 			}
+
+			local_col := op + "_local_exec"
+			tg.CausalData.Rows[t.TraceID].Cols[local_col] = CSVCol{Name: local_col, Value: traceStat.LocalExecs[span.SpanID]}
+			tg.CausalData.ColNames[local_col] = true
+
 			tg.CausalData.Mux.Unlock()
 		}
 	}
@@ -452,7 +528,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				api.Outcalls = append(api.Outcalls, oc)
 			}
 			// Add API FSM
-			api_stats.FSM.MergeDisjointSiblingStates()
+			api_stats.FSM.DropSparseState()
 			for state, state_data := range api_stats.FSM.States {
 				stats := api_stats.FSM.SStats[state]
 				s := topology.State{}
@@ -480,6 +556,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 			}
 			// Add API Causal graph for latency
 			generateSimpleCausalGraph(&api, service.Name)
+			generateStateCausalGraphs(&api, api_stats.OutCalls, service.Name)
 
 			service.APIs = append(service.APIs, api)
 

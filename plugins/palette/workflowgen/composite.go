@@ -27,13 +27,13 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMNetworkOverheadInfo, workloadMechanism string, noiseMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
-	sargs.Name = strings.Title(s.Name)
+	sargs.Name = ExportedName(s.Name)
 	sargs.FullName = s.FullName
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
 	sargs.WorkloadMechanism = workloadMechanism
-	filename := g.Outdir + "/" + strings.Title(s.Name) + ".go"
+	filename := g.Outdir + "/" + ExportedName(s.Name) + ".go"
 	apiInfos := make(map[string]topology.GCMAPIInfo)
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
@@ -187,8 +187,8 @@ type {{.IfaceName}} interface {
 }
 
 type {{.Name}} struct {
-	{{range $d, $_ := .Spec.Dependencies -}}
-	{{$d}} {{Title $d}}Interface
+	{{range $_, $d := .Spec.DepFields -}}
+	{{$d.Name}} {{$d.Iface}}
 	{{end}}
 	{{$A := . -}}
 	{{range $_, $f := .Spec.APIConfigs -}}

@@ -97,15 +97,17 @@ type TracesFile struct {
 	Traces []Trace `json:"data"`
 }
 
-type traceAnalysis struct {
-	// ProcMap maps a process id to the service that runs it
+type TraceStats struct {
+	EffectiveSpanIntervals  map[string]Interval
+	OutcallNetworkOverheads map[string]uint64
+	LocalExecs              map[string]uint64
+
 	ProcMap map[string]string
-	// Graph maps each span to its children
-	Graph map[string][]string
-	// CallLatency maps a span to how long its caller waited for it
-	CallLatency map[string]uint64
-	// Overhead maps how much longer a caller span waited for than the span itself took
-	Overhead map[string]uint64
+	Graph   map[string][]string
+}
+
+func (ts TraceStats) APIName(s Span) string {
+	return apiName(ts.ProcMap[s.Process], s.OperationName)
 }
 
 func ParseTraceFile(filename string) (*TracesFile, error) {

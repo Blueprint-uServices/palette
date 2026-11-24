@@ -22,7 +22,7 @@ func TestMergePartitionsAndRegenerate(t *testing.T) {
 	tm, err := topology.NewTopologyModifier(topo)
 	require.NoError(t, err)
 
-	tm.MergePartitions("parent", "child")
+	tm.MergePartitions("parent", tm.Partitions["parent"].FullId, "child", tm.Partitions["child"].FullId)
 
 	new_topo, err := tm.RegenerateUpdatedTopology()
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestMergePartitionsAndRegenerate(t *testing.T) {
 	require.Equal(t, "child_api_id", parent_api.Outcalls[0].ID)
 	require.Equal(t, "child_api", parent_api.Outcalls[0].APIName)
 	// The callee now lives in the merged partition - the outcall is local.
-	require.Equal(t, "parent_child", parent_api.Outcalls[0].ServiceName)
+	require.Equal(t, "parent", parent_api.Outcalls[0].ServiceName)
 	require.Equal(t, 100, parent_api.Outcalls[0].Probability)
 
 	child_api, ok := apis["child_api_id"]

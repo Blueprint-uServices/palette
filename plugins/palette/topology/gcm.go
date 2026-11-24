@@ -23,12 +23,20 @@ type GCMPredecessorInfo struct {
 	Coefficient float64 `json:"coeff"`
 }
 
+type GCMLocalExecInfo struct {
+	Model     string    `json:"model"`
+	Mean      float64   `json:"mean"`
+	Stddev    float64   `json:"stderr"`
+	Quantiles []float64 `json:"quantiles"`
+}
+
 type GCMAPIInfo struct {
 	Name         string               `json:"name"`
 	Model        string               `json:"model"`
 	Mean         float64              `json:"mean"`
 	Stddev       float64              `json:"stderr"`
 	Intercept    float64              `json:"intercept"`
+	LocalExec    GCMLocalExecInfo     `json:"local_exec"`
 	ErrMean      float64              `json:"err_mean"`
 	ErrStddev    float64              `json:"err_stddev"`
 	Quantiles    []float64            `json:"quantiles"`
@@ -73,4 +81,30 @@ func ParseGCMInfo(filename string) (*GCMInfo, error) {
 	}
 
 	return &info, nil
+}
+
+type GCMStateAPIInfo struct {
+	Name   string       `json:"name"`
+	Start  GCMAPIInfo   `json:"start"`
+	States []GCMAPIInfo `json:"states"`
+}
+
+type GCMStateServiceInfo struct {
+	Name string            `json:"name"`
+	APIs []GCMStateAPIInfo `json:"apis"`
+}
+
+type GCMStateInfo struct {
+	Services  []GCMStateServiceInfo    `json:"services"`
+	Overheads []GCMNetworkOverheadInfo `json:"overheads"`
+}
+
+func ParseGCMStateInfo(filename string) (*GCMStateInfo, error) {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	var info GCMStateInfo
+	err = json.Unmarshal(data, &info)
+	return &info, err
 }

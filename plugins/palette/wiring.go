@@ -24,7 +24,7 @@ func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	s = strings.TrimSuffix(s, "_proc")
 	s = strings.TrimSuffix(s, "_process")
-	return s
+	return strings.ToLower(s)
 }
 
 func getAPINameFromCausalNode(s string) string {
@@ -120,7 +120,6 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 				}
 				if s.IsConcurrent {
 					has_concurrent_states = true
-					break
 				}
 			}
 			api_configs[api.Name] = apiInfo
@@ -263,6 +262,84 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
 		err := G.Generate(spec, info, gcmInfo.Overheads, workload_mechanism, noise_mechanism)
+		if err != nil {
+			return service_names, err
+		}
+	}
+
+	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	workload_service = getSanitizedServiceName(workload_service)
+
+	slog.Info(fmt.Sprintf("Generating workload specification for %s", workload_service))
+	wlservices, err := CreateWorkload(spec, all_services[workload_service], "workloadgen", "workloadgen")
+	if err != nil {
+		return service_names, err
+	}
+	service_names = append(service_names, wlservices...)
+	for name, service_spec := range all_services {
+		slog.Info(fmt.Sprintf("Instantiating workflow service %s", name))
+		serviceType := workflowgen.ServiceIfaceName(name)
+		var args []string
+		for d := range service_spec.Dependencies {
+			args = append(args, d)
+		}
+		updated_name := addServiceToSpec(spec, service_spec, pkgName, name, serviceType, output_dir, args...)
+		service_names = append(service_names, updated_name)
+		gcm.Instrument(spec, name)
+
+	}
+	return service_names, nil
+}
+
+// CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
+// causal models: each PFA state samples its cost, and each API its work, from
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string) ([]string, error) {
+	var service_names []string
+
+	// Validate workload mechanism early
+	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
+		return service_names, err
+	}
+	if err := validateNoiseMechanism(noise_mechanism); err != nil {
+		return service_names, err
+	}
+
+	err := cleanup(output_dir)
+	if err != nil {
+		return service_names, err
+	}
+
+	var B benchmark.Benchmark
+
+	if workload_mechanism == "mmul" {
+		slog.Info("Generating benchmark file if required")
+		B, err = benchmark.NewMMulBenchmark("bmark.csv")
+		if err != nil {
+			return service_names, err
+		}
+		slog.Info("MMulBenchmark file generation complete")
+
+	} else if workload_mechanism == "sleep" {
+		B, err = benchmark.NewSleepBenchmark()
+		if err != nil {
+			return service_names, err
+		}
+	}
+
+	all_services := getServiceSpecs(topo, B)
+	info_map := make(map[string]*topology.GCMStateServiceInfo)
+	for i := range stateInfo.Services {
+		info_map[getSanitizedServiceName(stateInfo.Services[i].Name)] = &stateInfo.Services[i]
+	}
+	G := workflowgen.NewStateCompositeGenerator(output_dir, pkgName)
+
+	for name, spec := range all_services {
+		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
+		err := G.Generate(spec, info_map[name], stateInfo.Overheads, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}

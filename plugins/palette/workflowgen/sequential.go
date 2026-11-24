@@ -23,8 +23,8 @@ type {{.IfaceName}} interface {
 }
 
 type {{.Name}} struct {
-	{{range $d, $_ := .Spec.Dependencies -}}
-	{{$d}} {{Title $d}}Interface
+	{{range $_, $d := .Spec.DepFields -}}
+	{{$d.Name}} {{$d.Iface}}
 	{{end}}
 }
 
@@ -40,9 +40,9 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	{{range $_, $c := $f.Configs}}
-	{{- if eq $mechanism "mmul" }}
+	{{- if eq $.WorkloadMechanism "mmul" }}
 	mmul.MatrixMultiply({{$c.M}}, {{$c.N}}, {{$c.K}})
-	{{- else if eq $mechanism "sleep" }}
+	{{- else if eq $.WorkloadMechanism "sleep" }}
 	time.Sleep(time.Millisecond * time.Duration({{$c.Time}}))
 	{{- end }}
 	{{end -}}

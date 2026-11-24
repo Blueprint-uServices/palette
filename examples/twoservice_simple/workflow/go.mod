@@ -1,10 +1,8 @@
 module github.com/blueprint-uservices/palette/examples/twoservice_simple/workflow
 
-go 1.22.1
-
-toolchain go1.23.9
+go 1.25.0
 
 require (
-	golang.org/x/exp v0.0.0-20230321023759-10a507213a29
-	gonum.org/v1/gonum v0.14.0
+	golang.org/x/exp v0.0.0-20260611194520-c48552f49976
+	gonum.org/v1/gonum v0.17.0
 )

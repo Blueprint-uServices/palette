@@ -111,7 +111,7 @@ func (node *dynamicWorkflowHandler) AddInstantiation(builder golang.NamespaceBui
 	constructor := &gocode.Constructor{
 		Package: node.PkgName,
 		Func: gocode.Func{
-			Name: "New" + strings.Title(node.InstanceName),
+			Name: "New" + workflowgen.ExportedName(node.InstanceName),
 			Arguments: []gocode.Variable{
 				{Name: "ctx", Type: &gocode.UserType{Package: "context", Name: "Context"}},
 			},
