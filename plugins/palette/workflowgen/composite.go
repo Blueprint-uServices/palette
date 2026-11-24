@@ -24,10 +24,11 @@ func NewCompositeGenerator(outdir string, packageName string) *CompositeGenerato
 // Generate generates a service implementation combining Probabilistic Finite Automate and Graphical Causal Model pattern.
 // APIs are structured as state machines where each state can have probabilistic transitions.
 // Causal models are utilised to sample the work performed by each state.
-func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, workloadMechanism string, noiseMechanism string) error {
+func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceInfo, overheads []topology.GCMNetworkOverheadInfo, workloadMechanism string, noiseMechanism string) error {
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
+	sargs.FullName = s.FullName
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
@@ -37,7 +38,7 @@ func (g *CompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMServiceI
 	for _, apiInfo := range info.APIs {
 		apiInfos[apiInfo.Name] = apiInfo
 	}
-	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism}}
+	args := compositeArgs{serviceGCMArgs{sargs, info, apiInfos, workloadMechanism, noiseMechanism, overheads}}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenComposite", compositeServiceTemplate, &args, filename)
 }
 
@@ -123,6 +124,8 @@ func (f *compositeArgs) GenerateStates(apiName string) (string, error) {
 				newOc.Probability = int(oc.Probability * 100)
 				newOc.ServiceName = v.ServiceName
 				newOc.MsgSize = v.MsgSize
+				newOc.IsLocal = v.IsLocal
+				newOc.InjectOverhead = v.InjectOverhead
 				args.Outcalls = append(args.Outcalls, newOc)
 			}
 		}
@@ -170,6 +173,13 @@ import (
 	"github.com/blueprint-uservices/palette/runtime/gcm"
 )
 
+{{if $.FullName -}}
+// {{$.FullName}}
+{{end -}}
+
+
+var {{.Name}}OverheadTable = {{.OverheadTable}}
+
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte) ([]byte, error)
@@ -215,7 +225,7 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	api_start := time.Now()
-	baggage, err := gcm.GetBaggage(ctx)
+	baggage, err := gcm.CopyBaggage(ctx)
 	if err != nil {
 		return []byte{}, err
 	}
@@ -265,13 +275,13 @@ var compositeSeqTemplate = `
 	if choice_{{$i}} == 1 {
 		start := time.Now()
 		args_{{$i}} := make([]byte, {{$o.MsgSize}})
-		_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+		_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 		duration := time.Since(start).Nanoseconds()
 		if err != nil {
 			return []byte{}, err
 		}
 		baggage.Set(outcall_name_{{$i}} + "_called", 1)
-		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3)
+		baggage.Set(outcall_name_{{$i}} + "_call_latency", float64(duration) / 1e3{{if $o.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, outcall_name_{{$i}}){{end}})
 	} else {
 		baggage.Set(outcall_name_{{$i}} + "_called", 0)
 		baggage.Set(outcall_name_{{$i}} + "_call_latency", 0)
@@ -300,7 +310,7 @@ var compositeConcurrentTemplate = `
 		if choice_{{$i}} == 1 {
 			start := time.Now()
 			args_{{$i}} := make([]byte, {{$o.MsgSize}})
-			_, err := handler.{{$o.ServiceName}}.{{$o.APIName}}(ctx, args_{{$i}})
+			_, err := handler.{{if $o.IsLocal}}{{$o.APIName}}{{else}}{{$o.ServiceName}}.{{$o.APIName}}{{end}}(ctx, args_{{$i}})
 			duration := time.Since(start).Nanoseconds()
 			if err != nil {
 				err_chan <- err
@@ -319,6 +329,11 @@ var compositeConcurrentTemplate = `
 	}
 	{{range $i, $o := .Outcalls -}}
 	outcall_name_{{$i}} := "{{$o.APIName}}"
+	{{if $o.InjectOverhead -}}
+	if called[{{$i}}] == 1 {
+		latency[{{$i}}] += gcm.SampleOverhead({{$.Receiver}}OverheadTable, outcall_name_{{$i}})
+	}
+	{{end -}}
 	baggage.Set(outcall_name_{{$i}} + "_called", called[{{$i}}])
 	baggage.Set(outcall_name_{{$i}} + "_call_latency", latency[{{$i}}])
 	{{end}}

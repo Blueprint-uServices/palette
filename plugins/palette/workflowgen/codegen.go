@@ -18,10 +18,12 @@ func NewGenerator(outdir string, packageName string) *Generator {
 }
 
 type Outcall struct {
-	Probability int
-	ServiceName string
-	APIName     string
-	MsgSize     int64
+	Probability    int
+	ServiceName    string
+	APIName        string
+	MsgSize        int64
+	IsLocal        bool
+	InjectOverhead bool
 }
 
 type APIInfo struct {
@@ -36,6 +38,7 @@ type APIInfo struct {
 
 type ServiceSpec struct {
 	Name                string
+	FullName            string
 	HasOutcalls         bool
 	HasConcurrentStates bool
 	HasTransitions      bool
@@ -51,6 +54,7 @@ func (g *Generator) Generate(s *ServiceSpec, workload_mechanism string) error {
 	args := serviceArgs{}
 	args.Spec = *s
 	args.Name = strings.Title(s.Name)
+	args.FullName = s.FullName
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
@@ -63,6 +67,7 @@ func (g *Generator) GenerateSequential(s *ServiceSpec, workload_mechanism string
 	args := serviceArgs{}
 	args.Spec = *s
 	args.Name = strings.Title(s.Name)
+	args.FullName = s.FullName
 	args.IfaceName = ServiceIfaceName(s.Name)
 	args.Package = g.PackageName
 	args.ConstructorString = s.ConsString()
@@ -74,6 +79,7 @@ func (g *Generator) GeneratePFA(s *ServiceSpec, workload_mechanism string) error
 	sargs := serviceArgs{}
 	sargs.Spec = *s
 	sargs.Name = strings.Title(s.Name)
+	sargs.FullName = s.FullName
 	sargs.IfaceName = ServiceIfaceName(s.Name)
 	sargs.Package = g.PackageName
 	sargs.ConstructorString = s.ConsString()
@@ -104,6 +110,7 @@ func (s *ServiceSpec) ConsString() string {
 
 type serviceArgs struct {
 	Name              string
+	FullName          string
 	IfaceName         string
 	Package           string
 	ConstructorString string

@@ -433,6 +433,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 	for name, s := range tg.Stats.Services {
 		service := topology.Service{}
 		service.Name = name
+		service.FullName = name
 
 		for api_name, api_stats := range s.APIs {
 			api := topology.API{}
@@ -441,9 +442,9 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 			api.Calls = api_stats.Calls
 			api.Exec = api_stats.CalcExec() / 1e3 // Convert to milliseconds as otel spans are in microseconds
 
-			for id, ootcall := range api_stats.OutCalls {
+			for _, ootcall := range api_stats.OutCalls {
 				oc := topology.Outcall{}
-				oc.ID = id
+				oc.ID = ootcall.APIName
 				oc.ServiceName = ootcall.ServiceName
 				oc.APIName = ootcall.APIName
 				oc.Probability = int(100 * float64(ootcall.Calls) / float64(api.Calls))
@@ -460,7 +461,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 				s.Count = stats.Count
 				for child, _ := range state_data.ChildrenOutcalls {
 					fsm_oc := topology.FSMOutcall{}
-					fsm_oc.Name = child
+					fsm_oc.Name = api_stats.OutCalls[child].APIName
 					individual_count := stats.Count
 					if s.IsConcurrent {
 						individual_count = stats.IndividualCounts[child]

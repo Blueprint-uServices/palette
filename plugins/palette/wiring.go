@@ -91,12 +91,18 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 			for _, outcall := range api.Outcalls {
 				has_outcalls = true
 				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
-				dependencies[outcall_service_name] = true
 				o := workflowgen.Outcall{}
 				o.APIName = outcall.APIName
 				o.ServiceName = outcall_service_name
 				o.Probability = outcall.Probability
 				o.MsgSize = int64(msgsize)
+				o.InjectOverhead = outcall.InjectOverhead
+				if outcall_service_name == service_name {
+					// The callee lives in this same service so it's a direct method call
+					o.IsLocal = true
+				} else {
+					dependencies[outcall_service_name] = true
+				}
 				outcalls = append(outcalls, o)
 				outcall_map[outcall.ID] = o
 			}
@@ -123,6 +129,7 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 		spec.Dependencies = dependencies
 		spec.APIConfigs = api_configs
 		spec.Name = service_name
+		spec.FullName = service.FullName
 		spec.HasOutcalls = has_outcalls
 		spec.HasConcurrentStates = has_concurrent_states
 		spec.HasTransitions = has_transitions
@@ -175,7 +182,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, executionMode, workload_mechanism, noise_mechanism)
+		err := G.Generate(spec, info, gcmInfo.Overheads, executionMode, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}
@@ -255,7 +262,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		info := info_map[name]
-		err := G.Generate(spec, info, workload_mechanism, noise_mechanism)
+		err := G.Generate(spec, info, gcmInfo.Overheads, workload_mechanism, noise_mechanism)
 		if err != nil {
 			return service_names, err
 		}

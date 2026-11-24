@@ -40,20 +40,17 @@ type GCMServiceInfo struct {
 	APIs []GCMAPIInfo `json:"apis"`
 }
 
-// GCMOverheadInfo is the distribution of an edge's call overhead. How much
+// GCMNetworkOverheadInfo is the distribution of an edge's call overhead. How much
 // longer a caller waited than its callee worked. Learned per callee API and
 // pooled over its callers
-type GCMOverheadInfo struct {
+type GCMNetworkOverheadInfo struct {
 	Name      string    `json:"name"`
-	Samples   int       `json:"samples"`
-	Mean      float64   `json:"mean"`
-	Stddev    float64   `json:"stddev"`
 	Quantiles []float64 `json:"quantiles"`
 }
 
 type GCMInfo struct {
-	Services  []GCMServiceInfo  `json:"services"`
-	Overheads []GCMOverheadInfo `json:"overheads"`
+	Services  []GCMServiceInfo         `json:"services"`
+	Overheads []GCMNetworkOverheadInfo `json:"overheads"`
 }
 
 func ParseGCMInfo(filename string) (*GCMInfo, error) {
