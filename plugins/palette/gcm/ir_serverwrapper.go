@@ -58,6 +58,7 @@ func (node *GCMServerWrapper) genInterface(ctx ir.BuildContext) (*gocode.Service
 
 	for name, method := range i.Methods {
 		method.AddArgument(gocode.Variable{Name: "causalbaggage", Type: &gocode.Map{KeyType: &gocode.BasicType{Name: "string"}, ValueType: &gocode.BasicType{Name: "float64"}}})
+		method.AddRetVar(gocode.Variable{Name: "", Type: &gocode.Map{KeyType: &gocode.BasicType{Name: "string"}, ValueType: &gocode.BasicType{Name: "float64"}}})
 		i.Methods[name] = method
 	}
 	return i, nil
@@ -190,13 +191,16 @@ func New_{{.Name}} (ctx context.Context, service {{.Imports.NameOf .Service.User
 {{$service := .Service.Name -}}
 {{$receiver := .Name -}}
 {{range $_, $f := .Service.Methods}}
-func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}, causalbaggage map[string]float64) ({{RetVarsAndTypes $f "err error"}}) {
+func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}, causalbaggage map[string]float64) ({{RetVarsAndTypes $f "ret_baggage map[string]float64" "err error"}}) {
 	gcm_causal_bag := gcm.NewCausalBaggage()
 	for k, v := range causalbaggage {
 		gcm_causal_bag.Set(k, v)
 	}
 	ctx = gcm.SetBaggage(ctx, gcm_causal_bag)
-	return handler.Service.{{$f.Name}}({{ArgVars $f "ctx"}})
+	ctx, gcm_reply := gcm.WithReply(ctx)
+	{{RetVars $f "err"}} = handler.Service.{{$f.Name}}({{ArgVars $f "ctx"}})
+	ret_baggage = gcm_reply.Serialize()
+	return
 }
 {{end}}
 `

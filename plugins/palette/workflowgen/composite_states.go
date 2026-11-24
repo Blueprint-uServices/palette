@@ -167,6 +167,14 @@ func (f *stateCompositeArgs) CostModels() ([]stateCostModel, error) {
 	return result, nil
 }
 
+// TargetExpr: a "normal" model's work is the whole target, a causal sampler's excludes exec.
+func (f *stateCompositeArgs) TargetExpr(name string) string {
+	if f.ApiInfos[name].Model == "normal" {
+		return "sample_work"
+	}
+	return "sample_work + exec"
+}
+
 func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 	var stateStrs []string
 	info := f.Spec.APIConfigs[apiName]
@@ -295,14 +303,15 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	if err != nil {
 		return []byte{}, err
 	}
-	api_dur := time.Since(api_start).Nanoseconds()
-	baggage.Set("exec", float64(api_dur) / 1e3)
+	exec := float64(time.Since(api_start).Nanoseconds()) / 1e3
+	baggage.Set("exec", exec)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	{{- if eq $mechanism "mmul" }}
 	gcm.DoWorkMMul(sample_work)
 	{{- else if eq $mechanism "sleep" }}
 	gcm.DoWorkSleep(sample_work)
 	{{- end }}
+	gcm.ReportDuration(ctx, max(0, {{$fsm.TargetExpr $f.Name}}))
 	return res, nil
 }
 
@@ -328,12 +337,13 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	go func() {
 		defer wg.Done()
 		start := time.Now()
-		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(ctx, make([]byte, {{$c.MsgSize}}))
+		call_ctx, reply := gcm.WithReply(ctx)
+		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
 		if err != nil {
 			err_chan <- err
 			return
 		}
-		latency[{{$i}}] = float64(time.Since(start).Nanoseconds()) / 1e3{{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 	}()
 	{{end -}}
 	wg.Wait()
