@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs the trace intervention experiments (experiments/<app>_trace_intervention.toml) and
-# draws their structure figures into each run's structure/.
+# draws their structure figures into each run's structure/. Uber compares two datasets: its actual
+# traces as the topology sees them (wiring spec sanitize: clock skew corrected, unusable traces and
+# FOLLOWS_FROM-only spans left out, into the run's traces/sanitized/) against the downscaled
+# composite with trace intervention and local calls.
 #
 #   usage: scripts/run_trace_intervention.sh <subdir> [dsb] [uber]   (default: both)
 #   NOTE=text adds to each run's note; DRY=1 only prints the plan. Setup as in run_exps.sh.
@@ -20,8 +23,8 @@ for app in $apps; do
           stages=process,downscale,composite,composite_downscale,composite_downscale_ti
           refs="composite=composite_ti_ref" variants="" figs="" ;;
     uber) exp=uber_trace_intervention results=Uber
-          stages=process,prune,composite,composite_lc,downscale,composite_downscale,composite_downscale_ti,composite_downscale_ti_lc
-          refs="composite=composite_ti_ref composite_local=composite_lc_ref" variants="local=composite_downscale_ti_lc" figs="--no-trees" ;;
+          stages=process,prune,downscale,composite_downscale_ti_lc
+          refs="" variants="local=composite_downscale_ti_lc" figs="--no-trees" ;;
     *) echo "unknown app: $app"; failed+=("$app"); continue ;;
   esac
   log=$logs/${app}_$(date -u +%Y%m%dT%H%M%SZ).log
@@ -37,9 +40,21 @@ for app in $apps; do
   # actual is not copied into the run (--no-copy-traces); the manifest says where it is
   actual=$(python -c "import json, sys; a = json.load(open(sys.argv[1]))['artifacts']; print(','.join(a.get('traces_baseline_src') or [sys.argv[2]]))" \
            "$run/manifest.json" "$t/actual")
-  args=(--reference "actual=$actual")
-  for r in $refs; do args+=(--reference "${r%%=*}=$t/${r#*=}"); done
-  args+=(--off "$t/composite_downscale_ti_off" --on "$t/composite_downscale_ti_on")
+  if [ "$app" = uber ]; then
+    # the actual traces as process parses them, for comparing against
+    rm -rf "$run/sanitize-build"
+    (cd "$repo/examples/uber/wiring" && go run main.go -w sanitize -o "$run/sanitize-build" \
+       -trace_dirs "$actual" -sanitized_dir "$t/sanitized") >> "$log" 2>&1 \
+      || { failed+=("$app sanitize"); echo "$app: sanitize failed, see $log"; continue; }
+    rm -rf "$run/sanitize-build"
+    actual=$(echo "$actual" | tr ',' '\n' | while read -r d; do printf '%s,' "$t/sanitized/$(basename "$d")"; done)
+    actual=${actual%,}
+    args=(--reference "actual=$actual")
+  else
+    args=(--reference "actual=$actual")
+    for r in $refs; do args+=(--reference "${r%%=*}=$t/${r#*=}"); done
+    args+=(--off "$t/composite_downscale_ti_off" --on "$t/composite_downscale_ti_on")
+  fi
   for v in $variants; do args+=(--variant "${v%%=*}=$t/${v#*=}"); done
   python -u compare_structure.py "${args[@]}" --out "$run/structure" --no-reports $figs >> "$log" 2>&1 \
     && echo "$app: figures in $run/structure" \

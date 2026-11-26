@@ -10,6 +10,7 @@ func main() {
 	cmdbuilder.MakeAndExecute(
 		name,
 		specs.Process,
+		specs.Sanitize,
 		specs.Default,
 		specs.Entrypoints,
 		specs.Prune,
