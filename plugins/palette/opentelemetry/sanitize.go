@@ -3,6 +3,7 @@ package opentelemetry
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,8 @@ type SanitizeStats struct {
 	Spans, SpansKept   int
 }
 
-// SanitizeTraces writes every trace file of inDir to outDir as the topology sees it: each trace
+// SanitizeTraces writes every trace file under inDir (walked as ParseTraces walks it) to the same
+// path under outDir, as the topology sees it: each trace
 // through analyzeTrace (clock skew corrected: children outside their parent's window dropped with
 // their subtree, partly outside truncated, sibling overlaps relaxed) and markUnusableTraces
 // (traces with a missing CHILD_OF parent or a stranded client left out), then only the entry's
@@ -23,11 +25,17 @@ type SanitizeStats struct {
 // compare against what the model was learned from.
 func SanitizeTraces(inDir, outDir string, skewOverlapUs uint64) (SanitizeStats, error) {
 	var st SanitizeStats
-	files, err := filepath.Glob(filepath.Join(inDir, "*.json"))
+	var files []string // every .json under inDir, as ParseTraces walks it
+	err := filepath.WalkDir(inDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && filepath.Ext(d.Name()) == ".json" {
+			files = append(files, path)
+		}
+		return nil
+	})
 	if err != nil {
-		return st, err
-	}
-	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return st, err
 	}
 	for _, path := range files {
@@ -77,7 +85,15 @@ func SanitizeTraces(inDir, outDir string, skewOverlapUs uint64) (SanitizeStats, 
 		if err != nil {
 			return st, err
 		}
-		if err := os.WriteFile(filepath.Join(outDir, filepath.Base(path)), enc, 0644); err != nil {
+		rel, err := filepath.Rel(inDir, path)
+		if err != nil {
+			return st, err
+		}
+		dst := filepath.Join(outDir, rel) // the same layout as inDir
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			return st, err
+		}
+		if err := os.WriteFile(dst, enc, 0644); err != nil {
 			return st, err
 		}
 	}
