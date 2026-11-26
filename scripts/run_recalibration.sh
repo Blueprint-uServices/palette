@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Recalibrates Uber's static composites: fits the model from the actual traces (process, prune and,
+# for the downscaled variant, downscale), then for each variant generates the recalibrate spec and
+# runs the generated recalibrator, which deploys the composite and nudges its params round by round.
+#
+#   usage: ACTUAL=<actual trace dir> scripts/run_recalibration.sh <out dir> [composite] [downscaled]   (default: both)
+#   env:   ROUNDS (last round, default 5), DRY=1 (print the commands only), SKIP_FIT=1 (reuse the fit
+#          already in examples/uber/wiring), PYTHON (default python; needs dowhy, for the fit and the books)
+#
+# Per variant, <out dir>/<variant>/ holds round_<k>/ (traces), books_<k>.json, params_<k>.json and
+# calibration.json (the params of the last round run), plus loop.pdf/png when palette_results is next
+# to palette. Setup as in run_exps.sh (go, docker without sudo, protoc, Python env with dowhy).
+out=${1:?usage: ACTUAL=<dir> $0 <out dir> [composite] [downscaled]}; shift
+variants=${*:-composite downscaled}
+: "${ACTUAL:?set ACTUAL to the actual trace dir (e.g. /OS/blueprint/nobackup/uber_traces_crisp)}"
+rounds=${ROUNDS:-5}
+python=${PYTHON:-python}
+repo=$(cd "$(dirname "$0")/.." && pwd)
+out=$(mkdir -p "$out" && cd "$out" && pwd)
+analysis=$repo/../palette_results/analysis
+wiring=$repo/examples/uber/wiring
+logs=$out/logs
+mkdir -p "$logs"
+cd "$wiring" || exit 1
+
+run() {  # run LOG CMD...: print, or run with output to logs/LOG
+  local log=$1; shift
+  echo "$(date +%T) $*"
+  [ -n "$DRY" ] && return 0
+  "$@" >> "$logs/$log.log" 2>&1 || { echo "failed, see $logs/$log.log"; exit 1; }
+}
+gen() {  # gen OUT FLAGS...: Blueprint will not write into an existing output
+  [ -n "$DRY" ] || rm -rf "$1"
+  local o=$1; shift
+  run generate go run main.go "$@" -o "$o"
+}
+
+if [ -z "$SKIP_FIT" ]; then
+  gen build -w process -trace_dirs "$ACTUAL" -topo_file topology.json -causal_data_file causal_data.csv \
+    -causal_info_file causal_info.json -filter_report_file trace_filter.json -max_filtered_share 0.5 -fit_gcm true
+  gen prune-build -w prune -pr_topo_in topology.json -pr_topo_out topology_pruned.json -pr_entry_service Service43
+  case " $variants " in *" downscaled "*)
+    gen downscale-build -w downscale -ds_topo_in topology_pruned.json -ds_topo_out topology_downscaled.json \
+      -ds_services 14 -ds_max_apis 300 -ds_entry_service Service43 -ds_causal_data_file causal_data.csv \
+      -ds_causal_info_file causal_info_downscaled.json ;;
+  esac
+fi
+
+common=(-w recalibrate -entry_service Service43 -recal_targets Service43_Operation102 -recal_tput 5 -recal_duration 5m
+        -recal_rounds "$rounds" -work_mech_composite sleep -noise_mech_composite empirical -trace_local_calls)
+for v in $variants; do
+  case $v in
+    composite)  gen "recal_$v" "${common[@]}" -topo_file topology_pruned.json -causal_info_file causal_info.json ;;
+    downscaled) gen "recal_$v" "${common[@]}" -topo_file topology_downscaled.json -causal_info_file causal_info_downscaled.json \
+                  -trace_intervention ;;
+    *) echo "unknown variant: $v"; exit 1 ;;
+  esac
+  [ -n "$DRY" ] || { docker builder prune -af > /dev/null; docker image prune -af > /dev/null; }
+  run "recalibrator_$v" "./recal_$v/recalibrator/recalibrator" -rounds "$rounds" -python "$python" -out "$out/$v"
+  [ -n "$DRY" ] || docker builder prune -af > /dev/null
+  if [ -z "$DRY" ] && [ -f "$analysis/plot_loop.py" ]; then
+    labels=()
+    for d in "$out/$v"/round_*; do labels+=("$(basename "$d" | sed 's/^round_//')=$d"); done
+    (cd "$analysis" && "$python" plot_loop.py "$out/$v/loop" --actual "$ACTUAL" \
+       --recalibrator "$wiring/recal_$v/recalibrator" --rounds "${labels[@]}") >> "$logs/plot_$v.log" 2>&1 \
+      && echo "$(date +%T) $v: plot in $out/$v/loop.png" || echo "$v: plot failed, see $logs/plot_$v.log"
+  fi
+  echo "$(date +%T) $v: $(grep -h 'converged\|calibration:' "$logs/recalibrator_$v.log" 2>/dev/null | tail -2 | tr '\n' ' ')"
+done

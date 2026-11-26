@@ -22,6 +22,7 @@ func main() {
 		specs.Original,
 		specs.V2,
 		specs.Composite,
+		specs.Recalibrate,
 		specs.Regen,
 		specs.Process,
 		specs.Downscale,

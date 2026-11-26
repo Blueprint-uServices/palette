@@ -194,3 +194,25 @@ func (q *ChainQuantiles) Rand(ctx context.Context) float64 {
 	slices.Sort(v)
 	return sampleQuantiles(v)
 }
+
+// childrenKey sums, over an API call's states, the latency its children took in the model.
+const childrenKey = "__children"
+
+// AddChildren adds a state's children's latency to the API call's: the model latency each child
+// reported (ReadDuration), its calls running concurrently, so the longest.
+func AddChildren(b *CausalBaggage, latency []float64) {
+	longest := 0.0
+	for _, l := range latency {
+		longest = max(longest, l)
+	}
+	b.Set(childrenKey, b.Get(childrenKey)+longest)
+}
+
+// Children is the model latency of the API call's children so far (AddChildren).
+func Children(ctx context.Context) float64 {
+	baggage, err := GetBaggage(ctx)
+	if err != nil {
+		log.Fatal("Fatal error: failed to get baggage!")
+	}
+	return baggage.Get(childrenKey)
+}

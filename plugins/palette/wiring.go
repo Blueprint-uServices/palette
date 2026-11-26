@@ -317,7 +317,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, traceIntervention bool, traceLocalCalls bool) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, traceIntervention bool, traceLocalCalls bool, correction string, recordWork bool) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -359,6 +359,14 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 	G.ChainTransitions = chainTransitions
 	G.ChainExecs = chainExecs
 	G.SlowShare = stateInfo.SlowShare
+	switch correction {
+	case "live":
+	case "static": // params are read at startup (gcm.LoadParam), not compiled in
+		G.Recalibrated = true
+	default:
+		return service_names, fmt.Errorf("correction %q: want live or static", correction)
+	}
+	G.RecordWork = recordWork
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))

@@ -15,5 +15,6 @@ func main() {
 		specs.Prune,
 		specs.Downscale,
 		specs.Composite,
+		specs.Recalibrate,
 	)
 }

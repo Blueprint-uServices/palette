@@ -22,6 +22,8 @@ type StateCompositeGenerator struct {
 	ChainTransitions bool
 	ChainExecs       bool
 	SlowShare        float64 // share of requests that draw the slow level
+	Recalibrated     bool // static: work = own part + its recalibration param (gcm.Param), no live correction
+	RecordWork       bool // add each call's books to its span (gcm.RecordWork)
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -71,15 +73,17 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 	if !g.ChainExecs {
 		slowShare = 0
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShare}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShare, g.Recalibrated, g.RecordWork}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
 type stateCompositeArgs struct {
 	compositeArgs
 	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
-	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
-	SlowShare  float64
+	Choices      map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	SlowShare    float64
+	Recalibrated bool
+	RecordWork   bool
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -142,6 +146,9 @@ type stateCall struct {
 type stateCompositeStateArgs struct {
 	stateArgs
 	WorkMech string // how a merged call spends its gap: the run's work mechanism
+	Static   bool   // add the state's children's model latency for gcm.Children; a remote call's is its
+	// reported model latency + a draw of the model's network for the hop (the fit's call latency is
+	// the caller's client span), added to the number only
 	Calls    []stateCall
 	Choice   *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
 }
@@ -182,6 +189,15 @@ func (f *stateCompositeArgs) TargetExpr(name string) string {
 	return "sample_work + exec"
 }
 
+// ChildrenExpr: what static mode takes off the model's latency for the API's own part, its
+// children's reported model latencies. A "normal" model's sample is the API's own work only, so nothing.
+func (f *stateCompositeArgs) ChildrenExpr(name string) string {
+	if f.ApiInfos[name].Model == "normal" {
+		return "0.0"
+	}
+	return "gcm.Children(ctx)"
+}
+
 func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 	var stateStrs []string
 	info := f.Spec.APIConfigs[apiName]
@@ -194,6 +210,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.ID = state.ID
 		args.ResultSize = info.ResultSize
 		args.WorkMech = f.WorkloadMechanism
+		args.Static = f.Recalibrated
 		if t, ok := f.Choices[apiName][state.ID]; ok {
 			choice, err := newChoice(t, funcs, apiName)
 			if err != nil {
@@ -257,7 +274,9 @@ var _ sync.WaitGroup
 {{end -}}
 
 var {{.Name}}OverheadTable = {{.OverheadTable}}
-
+{{if .Recalibrated}}
+var _ = time.Now // a leaf uses time only for the live correction
+{{end}}
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte) ([]byte, error)
@@ -275,6 +294,11 @@ type {{.Name}} struct {
 	{{range $c := .CostModels -}}
 	cost_{{$c.FuncName}} *gcm.CausalSampler
 	{{end}}
+	{{- if .Recalibrated}}
+	{{range $_, $f := .Spec.APIConfigs -}}
+	param_{{$f.Name}} *gcm.Param
+	{{end}}
+	{{- end}}
 }
 
 func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
@@ -286,6 +310,9 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$A.GetSamplerString $f.Name}}
 	handler.work_{{$f.Name}} = work_{{$f.Name}}
+	{{- if $A.Recalibrated}}
+	handler.param_{{$f.Name}} = gcm.LoadParam("{{$f.Name}}")
+	{{- end}}
 	{{end}}
 	{{range $c := .CostModels -}}
 	{{$c.Sampler}}
@@ -299,7 +326,9 @@ func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
 {{$mechanism := .WorkloadMechanism -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
+	{{- if not $fsm.Recalibrated}}
 	api_start := time.Now()
+	{{- end}}
 	in, err := gcm.GetBaggage(ctx)
 	if err != nil {
 		return []byte{}, err
@@ -314,15 +343,34 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	if err != nil {
 		return []byte{}, err
 	}
+	{{- if $fsm.Recalibrated}}
+	model_latency := handler.work_{{$f.Name}}.Rand(ctx) // exec unset: the model's latency, its children's reported model latencies as inputs
+	own_part := model_latency - {{$fsm.ChildrenExpr $f.Name}}
+	sample_work := own_part + handler.param_{{$f.Name}}.At(own_part)
+	{{- else}}
 	exec := float64(time.Since(api_start).Nanoseconds()) / 1e3
 	baggage.Set("exec", exec)
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
+	{{- end}}
+	{{- if $fsm.RecordWork}}
+	work_start := time.Now()
+	{{- end}}
 	{{- if eq $mechanism "mmul" }}
 	gcm.DoWorkMMul(sample_work)
 	{{- else if eq $mechanism "sleep" }}
 	gcm.DoWorkSleep(sample_work)
 	{{- end }}
+	{{- if $fsm.Recalibrated}}
+	gcm.ReportDuration(ctx, max(0, model_latency))
+	{{- if $fsm.RecordWork}}
+	gcm.RecordWork(ctx, "{{$f.Name}}", model_latency, own_part, sample_work, float64(time.Since(work_start).Nanoseconds())/1e3)
+	{{- end}}
+	{{- else}}
 	gcm.ReportDuration(ctx, max(0, {{$fsm.TargetExpr $f.Name}}))
+	{{- if $fsm.RecordWork}}
+	gcm.RecordWork(ctx, "{{$f.Name}}", {{$fsm.TargetExpr $f.Name}}, sample_work, sample_work, float64(time.Since(work_start).Nanoseconds())/1e3)
+	{{- end}}
+	{{- end}}
 	return res, nil
 }
 
@@ -369,7 +417,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		{{if and $c.IsLocal $c.OriginIface -}}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3 - gap) + gap
 		{{- else -}}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and $.Static (not $c.IsLocal))}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 		{{- end}}
 	}()
 	{{end -}}
@@ -381,6 +429,9 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	}
 	{{range $i, $c := .Calls -}}
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
+	{{end -}}
+	{{if .Static -}}
+	gcm.AddChildren(baggage, latency)
 	{{end -}}
 	baggage.Set("{{.ID}}__cost", handler.cost_{{.Name}}.Rand(ctx))
 	{{- end}}

@@ -1,0 +1,288 @@
+// Command recalibrator recalibrates the static composite it was generated with (wiring spec
+// "recalibrate", plugins/palette/ir_recalibrator.go). Run from the build output:
+//
+//	./recalibrator/recalibrator [-rounds 5] [-python python]
+//
+// It deploys the composite (docker/), then runs rounds: 1a and 1b with no params (1b also gives the
+// noise band), then rounds 2, 3, ... each with the params nudged from the round before (-from resumes
+// at a later round of an earlier run), until
+// recalibrate.py stop says converged or -rounds. A round copies its params into every service
+// container (/palette_calibration.json, read by gcm.LoadParam at startup), restarts them, runs the
+// workload, collects the traces from Jaeger and nudges (recalibrate.py nudge). The params of the
+// last round run are written to <out>/calibration.json.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type config struct {
+	Entry    string   `json:"entry"`    // entry service; its process is the Jaeger service traces are queried by
+	Targets  []string `json:"targets"`  // the entry service's APIs: the workload's targets, in equal shares
+	Tput     int      `json:"tput"`     // workload requests per second
+	Duration string   `json:"duration"` // workload duration per round
+	Rounds   int      `json:"rounds"`   // the last round to run: 1a, 1b, 2, ..., Rounds
+	Alpha    float64  `json:"alpha"`    // damping of the nudge
+	Limit    int      `json:"limit"`    // traces fetched from Jaeger per round
+	Settle   int      `json:"settle"`   // seconds for the trace export to flush
+}
+
+var root, dockerDir, outDir, python string
+
+func main() {
+	exe, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
+	here := filepath.Dir(exe)
+	root = filepath.Dir(here)
+	dockerDir = filepath.Join(root, "docker")
+	var cfg config
+	data, err := os.ReadFile(filepath.Join(here, "config.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		log.Fatal(err)
+	}
+	flag.IntVar(&cfg.Rounds, "rounds", cfg.Rounds, "the last round to run")
+	flag.IntVar(&cfg.Tput, "tput", cfg.Tput, "workload requests per second")
+	flag.StringVar(&cfg.Duration, "duration", cfg.Duration, "workload duration per round")
+	flag.StringVar(&python, "python", "python", "a Python with dowhy, for recalibrate.py")
+	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
+	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
+	flag.Parse()
+	script := filepath.Join(here, "recalibrate.py")
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		log.Fatal(err)
+	}
+
+	env, err := loadEnv(filepath.Join(root, ".local.env"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := copyFile(filepath.Join(root, ".local.env"), filepath.Join(dockerDir, ".env")); err != nil {
+		log.Fatal(err)
+	}
+	_, port, _ := strings.Cut(env["JAEGER_UI_BIND_ADDR"], ":")
+	jaeger := "http://localhost:" + port
+
+	// fresh containers, so no params from an earlier run are left in them
+	must(compose("down"))
+	// every generated system's compose project is "docker": build, so images left by another system
+	// under the same names are not reused (cheap when they are this system's)
+	must(compose("build"))
+	must(compose("up", "-d"))
+	defer compose("down")
+	var services []string
+	jaegerCtr := ""
+	out, err := composeOut("ps", "--services")
+	must(err)
+	for _, s := range strings.Fields(out) {
+		if strings.Contains(s, "jaeger") {
+			jaegerCtr = s
+		} else {
+			services = append(services, s)
+		}
+	}
+
+	labels := []string{"1a", "1b"}
+	for k := 2; k <= cfg.Rounds; k++ {
+		labels = append(labels, strconv.Itoa(k))
+	}
+	last := ""
+	for i, label := range labels {
+		if k, err := strconv.Atoi(label); *from > 0 && (err != nil || k < *from) {
+			continue // done in an earlier run
+		}
+		dir := filepath.Join(outDir, "round_"+label)
+		must(os.MkdirAll(dir, 0755))
+		params := filepath.Join(outDir, "params_"+label+".json")
+		if _, err := os.Stat(params); err == nil {
+			for _, s := range services {
+				must(compose("cp", params, s+":/palette_calibration.json"))
+			}
+		}
+		log.Printf("round %s: %d service containers, params %v", label, len(services), fileExists(params))
+		must(compose(append([]string{"restart"}, services...)...))
+		must(compose("restart", jaegerCtr)) // each round's traces in isolation
+		must(waitJaeger(jaeger, 60*time.Second))
+
+		wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration, "-outfile", filepath.Join(dir, "stats.csv")}
+		for _, t := range cfg.Targets {
+			wl = append(wl, "-"+t, strconv.Itoa(100/len(cfg.Targets)))
+		}
+		cmd := exec.Command(filepath.Join(root, "wlgen", "wlgen_proc", "wlgen_proc", "wlgen_proc"), wl...)
+		cmd.Dir, cmd.Env = root, os.Environ()
+		for k, v := range env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		must(run(cmd))
+		time.Sleep(time.Duration(cfg.Settle) * time.Second)
+		n, err := fetchTraces(jaeger, entryService(jaeger, cfg.Entry), cfg.Limit, filepath.Join(dir, "traces.json"))
+		must(err)
+		log.Printf("round %s: %d traces", label, n)
+
+		next := filepath.Join(outDir, "params_"+nextLabel(labels, i)+".json")
+		nudge := []string{script, "nudge", dir, "--out", next, "--books", filepath.Join(outDir, "books_"+label+".json"),
+			"--alpha", strconv.FormatFloat(cfg.Alpha, 'g', -1, 64)}
+		if fileExists(params) {
+			nudge = append(nudge, "--current", params)
+		}
+		must(run(exec.Command(python, nudge...)))
+		last = label
+		if i < 2 {
+			continue
+		}
+		stop := exec.Command(python, script, "stop", "--noise", filepath.Join(outDir, "round_1a"), filepath.Join(outDir, "round_1b"),
+			"--rounds", filepath.Join(outDir, "round_"+labels[i-1]), dir, "--books", filepath.Join(outDir, "books_"+label+".json"))
+		if err := run(stop); err == nil {
+			log.Printf("converged after round %s", label)
+			break
+		}
+	}
+	final := filepath.Join(outDir, "params_"+last+".json")
+	if !fileExists(final) {
+		log.Printf("no params were run (rounds %d): no calibration written", cfg.Rounds)
+		return
+	}
+	must(copyFile(final, filepath.Join(outDir, "calibration.json")))
+	log.Printf("calibration: %s (the params of round %s)", filepath.Join(outDir, "calibration.json"), last)
+}
+
+// nextLabel is the round the params nudged from round i are for: rounds 1a and 1b both feed round 2.
+func nextLabel(labels []string, i int) string {
+	if i < 2 {
+		return "2"
+	}
+	k, _ := strconv.Atoi(labels[i])
+	return strconv.Itoa(k + 1)
+}
+
+func compose(args ...string) error {
+	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
+	cmd.Dir = dockerDir
+	return run(cmd)
+}
+
+func composeOut(args ...string) (string, error) {
+	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
+	cmd.Dir = dockerDir
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+func run(cmd *exec.Cmd) error {
+	log.Printf("$ %s", strings.Join(cmd.Args, " "))
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// waitJaeger polls until Jaeger's query API answers.
+func waitJaeger(jaeger string, timeout time.Duration) error {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(time.Second) {
+		var res struct{}
+		if getJSON(jaeger+"/api/services", &res) == nil {
+			return nil
+		}
+	}
+	return errors.New("jaeger did not answer at " + jaeger)
+}
+
+// entryService is the Jaeger service of the entry service's process: the one listed whose name
+// contains the entry service's (unknown_service:frontend_proc for frontend_service).
+func entryService(jaeger, entry string) string {
+	base := strings.TrimSuffix(entry, "_service")
+	var res struct {
+		Data []string `json:"data"`
+	}
+	if getJSON(jaeger+"/api/services", &res) == nil {
+		for _, s := range res.Data {
+			if strings.Contains(strings.ToLower(s), strings.ToLower(base)) && !strings.Contains(s, "jaeger") {
+				return s
+			}
+		}
+	}
+	return "unknown_service:" + strings.ToLower(base) + "_proc"
+}
+
+func fetchTraces(jaeger, service string, limit int, path string) (int, error) {
+	q := url.Values{"service": {service}, "limit": {strconv.Itoa(limit)}}
+	resp, err := http.Get(jaeger + "/api/traces?" + q.Encode())
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, err
+	}
+	var res struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return 0, fmt.Errorf("jaeger: %v", err)
+	}
+	if len(res.Data) == 0 {
+		return 0, errors.New("jaeger returned no traces for " + service)
+	}
+	return len(res.Data), os.WriteFile(path, body, 0644)
+}
+
+func getJSON(u string, v any) error {
+	resp, err := http.Get(u)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+func loadEnv(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	env := map[string]string{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "="); ok && !strings.HasPrefix(k, "#") {
+			env[k] = v
+		}
+	}
+	return env, sc.Err()
+}
+
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0644)
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

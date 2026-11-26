@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Recalibration of a static Palette composite, one round at a time (run by the generated
+recalibrator; see plugins/palette/ir_recalibrator.go).
+
+    recalibrate.py nudge ROUND_DIR [--current params.json] --out next.json --books books.json [--alpha 0.5]
+    recalibrate.py stop --noise R1A_DIR R1B_DIR --rounds PREV_DIR LAST_DIR --books books.json
+
+Every API reports its model latency to its caller, so an API's model latency (recorded per call as
+model_us) is the Monte Carlo latency of that call, and its own part (own_part_us) is that minus its
+children's. Each call does own part + param(own part) of work. Per call:
+  took      its observed latency (the span carrying the palette.work event)
+  own time  took - its children's spans as it saw them (per concurrent group the longest)
+  hop in    its caller's view of it - took - the model's mean network for that hop (config.json's
+            network; the caller's model input adds a network draw to the reported model latency):
+            the real hop's excess over the model's. The caller sees the call as one input, the callee
+            plus its hop, so the excess is the call's, and only the callee's work can make up for it
+A trace with a missing span (its export dropped it) is left out, as the topology leaves it out.
+  own diff  own time - (own part - hop in): what the harness adds to (or takes from) the API, its
+            incoming hop's excess included. Its own server span then runs short of its own part by
+            the hop excess (own vs part, reported), so the call lands on the caller's model input
+nudge: per API, E[own diff | own part] is an SCM own part -> own diff fitted with gcm.fit; the param
+moves against it at POINTS quantiles of the own part, param(p) -= alpha * E[own diff | p]. A parent's
+own diff leaves its children's out, so each API corrects only its own.
+stop: converged when every root's KS(took, model latency) moved by less than its noise band
+(|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
+(|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
+Exit 0: converged, 1: not yet.
+"""
+
+import argparse
+import collections
+import json
+import sys
+from pathlib import Path
+
+import networkx as nx
+import numpy as np
+import pandas as pd
+from dowhy import gcm
+from scipy import stats
+
+POINTS = 10
+MIN_CALLS = 10  # fewer calls of an API in a round: its param is not nudged
+FIELDS = ("model_us", "own_part_us", "request_us", "got_us")
+
+
+def parent_of(span: dict, by_id: dict) -> dict | None:
+    for ref in span.get("references", []):
+        if ref["refType"] == "CHILD_OF":
+            return by_id.get(ref["spanID"])
+    return None
+
+
+def caller_view(span: dict, by_id: dict, calls: dict) -> tuple[float, float]:
+    """A call's interval as its caller saw it: up through wrapper spans to its client span."""
+    w, p = span, parent_of(span, by_id)
+    while p is not None and p["spanID"] not in calls:
+        if next((t["value"] for t in p.get("tags", []) if t["key"] == "span.kind"), "server") == "client":
+            w = p
+            break
+        p = parent_of(p, by_id)
+    return w["startTime"], w["startTime"] + w["duration"]
+
+
+def concurrent(ks: list[str], views: dict) -> list[list[str]]:
+    """Child calls grouped by overlapping caller views: a group runs concurrently."""
+    groups, end = [], -np.inf
+    for k in sorted(ks, key=lambda k: views[k]):
+        a, b = views[k]
+        if a < end:
+            groups[-1].append(k)
+        else:
+            groups.append([k])
+        end = max(end, b)
+    return groups
+
+
+CONFIG = Path(__file__).parent / "config.json"  # the recalibrator's: the model's mean network per callee
+NETWORK = (json.loads(CONFIG.read_text()).get("network") or {}) if CONFIG.exists() else {}
+
+
+def incomplete(trace: dict) -> bool:
+    """A span's CHILD_OF parent is missing (a span the export dropped): its parent would look slower.
+    The topology leaves such a trace out too (markUnusableTraces)."""
+    ids = {s["spanID"] for s in trace["spans"]}
+    return any(r["refType"] == "CHILD_OF" and r["spanID"] not in ids for s in trace["spans"] for r in s.get("references", []))
+
+
+def records(d: Path) -> pd.DataFrame:
+    """Per recorded call: api, depth, root, model latency, own part, request, took, own time, hop in, own diff."""
+    rows = []
+    for f in sorted(d.glob("*.json")):
+        for t in json.load(open(f)).get("data", []):
+            if incomplete(t):
+                continue
+            calls = {}
+            for s in t["spans"]:
+                for log in s.get("logs") or []:
+                    kv = {x["key"]: x["value"] for x in log["fields"]}
+                    if kv.get("event") == "palette.work" and "model_us" in kv:
+                        calls[s["spanID"]] = (s, kv["api"], {k: float(kv[k]) for k in FIELDS})
+            by_id = {s["spanID"]: s for s in t["spans"]}
+            parent, kids = {}, collections.defaultdict(list)
+            for sid, (s, _, _) in calls.items():
+                p = parent_of(s, by_id)
+                while p is not None and p["spanID"] not in calls:
+                    p = parent_of(p, by_id)
+                parent[sid] = None if p is None else p["spanID"]
+                if p is not None:
+                    kids[p["spanID"]].append(sid)
+
+            def depth(sid):
+                return 0 if parent[sid] is None else depth(parent[sid]) + 1
+
+            for sid, (s, api, e) in calls.items():
+                views = {k: caller_view(calls[k][0], by_id, calls) for k in kids[sid]}
+                children = sum(max(views[k][1] - views[k][0] for k in g) for g in concurrent(kids[sid], views))
+                took = float(s["duration"])
+                hop = 0.0
+                if parent[sid] is not None:
+                    a, b = caller_view(s, by_id, calls)
+                    hop = b - a - took - NETWORK.get(api, 0.0)
+                own = took - children
+                rows.append({"api": api, "depth": depth(sid), "root": parent[sid] is None, "model": e["model_us"],
+                             "own_part": e["own_part_us"], "request": e["request_us"], "took": took, "own": own,
+                             "hop_in": hop, "own_diff": own - e["own_part_us"] + hop})
+    return pd.DataFrame(rows)
+
+
+def expected_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
+    """E[own diff | own part] at the given own parts, from an SCM own part -> own diff (gcm.fit)."""
+    scm = gcm.StructuralCausalModel(nx.DiGraph([("own_part", "own_diff")]))
+    scm.set_causal_mechanism("own_part", gcm.EmpiricalDistribution())
+    reg = gcm.ml.create_hist_gradient_boost_regressor() if len(g) >= 200 else gcm.ml.create_linear_regressor()
+    scm.set_causal_mechanism("own_diff", gcm.AdditiveNoiseModel(reg))
+    gcm.fit(scm, g[["own_part", "own_diff"]])
+    return scm.causal_mechanism("own_diff").prediction_model.predict(at[:, None]).ravel()
+
+
+def param_at(p: dict | None, x: np.ndarray) -> np.ndarray:
+    """gcm.Param.At: linear between points, flat past either end; no param: 0."""
+    if not p or not p["points"]:
+        return np.zeros_like(x)
+    return np.interp(x, p["points"], p["adjust"])
+
+
+def binned_diff(g: pd.DataFrame) -> float:
+    """The largest |mean own diff| over the own part's quantile bins (bins of >= 30 calls)."""
+    m = g.groupby(pd.qcut(g["own_part"], POINTS, duplicates="drop"), observed=True)["own_diff"].agg(["mean", "size"])
+    m = m[m["size"] >= 30]
+    return float(m["mean"].abs().max()) if len(m) else float("nan")
+
+
+def nudge(args) -> int:
+    current = json.loads(args.current.read_text())["apis"] if args.current and args.current.exists() else {}
+    frame = records(args.round)
+    if frame.empty:
+        print("no palette.work events with model_us (static mode with -record_work?)")
+        return 1
+    gcm.config.disable_progress_bars()
+    params, books = {}, {}
+    for api, g in frame.groupby("api"):
+        points = np.unique(np.quantile(g["own_part"], np.linspace(0, 1, POINTS)))
+        adjust = param_at(current.get(api), points)
+        if len(g) >= MIN_CALLS:  # too few calls to fit: the param stays as it is
+            adjust = adjust - args.alpha * expected_diff(g, points)
+        params[api] = {"points": points.round(1).tolist(), "adjust": adjust.round(1).tolist()}
+        books[api] = {"depth": int(g["depth"].max()), "calls": len(g), "own_part": g["own_part"].mean(),
+                      "own": g["own"].mean(), "hop_in": g["hop_in"].mean(), "own_vs_part": (g["own"] - g["own_part"]).mean(),
+                      "own_diff": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
+                      "floored": float((g["request"] <= 0).mean()), "took": g["took"].mean(), "model": g["model"].mean()}
+    args.out.write_text(json.dumps({"apis": params}, indent=1))
+    args.books.write_text(json.dumps({"apis": books}, indent=1))
+    t = pd.DataFrame(books).T.sort_values("depth")
+    with pd.option_context("display.width", 250, "display.max_columns", 20, "display.float_format", "{:.0f}".format):
+        print(t.assign(floored=t["floored"].map("{:.0%}".format)).to_string())
+    roots = frame[frame["root"]]
+    print(f"{len(params)} APIs, {len(frame)} calls; roots took {roots['took'].mean():.0f} µs, model {roots['model'].mean():.0f} µs")
+    return 0
+
+
+def gaps(d: Path) -> tuple[dict, dict]:
+    """Per root its KS(took, model latency); per API its mean own time."""
+    f = records(d)
+    roots = {a: stats.ks_2samp(g["took"], g["model"]).statistic for a, g in f[f["root"]].groupby("api")}
+    return roots, f.groupby("api")["own"].mean().to_dict()
+
+
+def stop(args) -> int:
+    (ka, oa), (kb, ob) = gaps(args.noise[0]), gaps(args.noise[1])
+    root_band = {r: max(abs(ka[r] - kb.get(r, ka[r])), 0.02) for r in ka}
+    api_band = {a: max(abs(oa[a] - ob.get(a, oa[a])), 30.0) for a in oa}
+    (prev, _), (last, _) = gaps(args.rounds[0]), gaps(args.rounds[1])
+    for r in last:
+        print(f"{r:45s} KS(took, model) {prev.get(r, float('nan')):.3f} -> {last[r]:.3f}  (band {root_band.get(r, 0.02):.3f})")
+    roots_ok = all(abs(last[r] - prev.get(r, np.inf)) <= root_band.get(r, 0.02) for r in last)
+    books = json.loads(args.books.read_text())["apis"]
+    open_apis = [a for a, b in books.items() if b["floored"] < 0.9 and not np.isnan(b["max_bin_diff"])
+                 and b["max_bin_diff"] > api_band.get(a, 30.0)]
+    for a in open_apis:
+        print(f"  open: {a} max |own diff| per bin {books[a]['max_bin_diff']:.0f} µs (band {api_band.get(a, 30.0):.0f})")
+    done = roots_ok and not open_apis
+    print("converged" if done else "not converged")
+    return 0 if done else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    n = sub.add_parser("nudge")
+    n.add_argument("round", type=Path)
+    n.add_argument("--current", type=Path)
+    n.add_argument("--out", type=Path, required=True)
+    n.add_argument("--books", type=Path, required=True)
+    n.add_argument("--alpha", type=float, default=0.5)
+    s = sub.add_parser("stop")
+    s.add_argument("--noise", type=Path, nargs=2, required=True)
+    s.add_argument("--rounds", type=Path, nargs=2, required=True)
+    s.add_argument("--books", type=Path, required=True)
+    args = ap.parse_args()
+    return nudge(args) if args.cmd == "nudge" else stop(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
