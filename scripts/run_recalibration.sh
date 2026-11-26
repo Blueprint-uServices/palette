@@ -29,15 +29,15 @@ run() {  # run LOG CMD...: print, or run with output to logs/LOG
   [ -n "$DRY" ] && return 0
   "$@" >> "$logs/$log.log" 2>&1 || { echo "failed, see $logs/$log.log"; exit 1; }
 }
-gen() {  # gen OUT FLAGS...: Blueprint will not write into an existing output
-  [ -n "$DRY" ] || rm -rf "$1"
+gen() {  # gen OUT FLAGS...: Blueprint will not write into an existing output. -o first: Go stops
+  [ -n "$DRY" ] || rm -rf "$1"  # parsing flags at the first non-flag argument
   local o=$1; shift
-  run generate go run main.go "$@" -o "$o"
+  run generate go run main.go -o "$o" "$@"
 }
 
 if [ -z "$SKIP_FIT" ]; then
   gen build -w process -trace_dirs "$ACTUAL" -topo_file topology.json -causal_data_file causal_data.csv \
-    -causal_info_file causal_info.json -filter_report_file trace_filter.json -max_filtered_share 0.5 -fit_gcm true
+    -causal_info_file causal_info.json -filter_report_file trace_filter.json -max_filtered_share 0.5 -fit_gcm=true
   gen prune-build -w prune -pr_topo_in topology.json -pr_topo_out topology_pruned.json -pr_entry_service Service43
   case " $variants " in *" downscaled "*)
     gen downscale-build -w downscale -ds_topo_in topology_pruned.json -ds_topo_out topology_downscaled.json \
