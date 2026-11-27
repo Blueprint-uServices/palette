@@ -38,6 +38,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {
 		services = append(services, serviceName)
+		addLatency(spec, serviceName)
 		if serviceName == "servicea" {
 			opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, jaeger_collector)
 		} else {

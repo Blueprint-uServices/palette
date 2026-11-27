@@ -41,6 +41,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	var services []string
 	apply_defaults := func(spec wiring.WiringSpec, serviceName string) string {
 		services = append(services, serviceName)
+		addLatency(spec, serviceName)
 		if serviceName == entryService {
 			// entryService's only caller is wlgen; a plain Instrument() would
 			// also wrap wlgen's outgoing call as a client span, which is what

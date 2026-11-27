@@ -101,6 +101,7 @@ func makeOriginalSpec(spec wiring.WiringSpec) ([]string, error) {
 func applyDefaults(spec wiring.WiringSpec, serviceName string, collectorName string) string {
 	procName := fmt.Sprintf("%s_process", serviceName)
 	ctrName := fmt.Sprintf("%s_container", serviceName)
+	addLatency(spec, serviceName)
 	opentelemetry.Instrument(spec, serviceName, collectorName)
 	grpc.Deploy(spec, serviceName)
 	goproc.CreateProcess(spec, procName, serviceName)
@@ -115,6 +116,7 @@ func applyDefaults(spec wiring.WiringSpec, serviceName string, collectorName str
 func applyHTTPDefaults(spec wiring.WiringSpec, serviceName string, collectorName string) string {
 	procName := fmt.Sprintf("%s_process", serviceName)
 	ctrName := fmt.Sprintf("%s_container", serviceName)
+	addLatency(spec, serviceName)
 	opentelemetry.InstrumentWithoutClientSpans(spec, serviceName, collectorName)
 	http.Deploy(spec, serviceName)
 	goproc.CreateProcess(spec, procName, serviceName)
