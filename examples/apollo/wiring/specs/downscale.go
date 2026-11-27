@@ -82,13 +82,6 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 	log.Println("Generated topology")
 
-	log.Println("Fitting causal model")
-	err = gcm.FitGCM(*topo_file_ptr_, *causal_data_file_ptr_, *causal_info_file_ptr_, *ds_quantile_points_ptr_)
-	if err != nil {
-		return services, err
-	}
-	log.Println("Finished fitting causal model")
-
 	// Against the downscaled topology, so each API maps to its merged service.
 	log.Println("Fitting state-level causal models")
 	err = gcm.FitStateModels(*topo_file_ptr_, *state_data_file_ptr_, *state_info_file_ptr_, *ds_quantile_points_ptr_)

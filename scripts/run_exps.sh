@@ -38,8 +38,8 @@ cd "$analysis" || exit 1
 
 failed=()
 for app in $apps; do
-  case $app in   # apollo compares API- and state-level models; uber and dsb, original and downscaled topologies
-    apollo) exp=apollo    stages=process,composite,composite_states ;;
+  case $app in   # apollo: state-level models only; uber and dsb, original and downscaled topologies
+    apollo) exp=apollo    stages=process,composite_states ;;
     uber)   exp=uber      stages=process,prune,composite,downscale,composite_downscale ;;
     dsb)    exp=dsb_hotel stages=process,composite,downscale,composite_downscale ;;
     *) echo "unknown app: $app"; failed+=("$app"); continue ;;

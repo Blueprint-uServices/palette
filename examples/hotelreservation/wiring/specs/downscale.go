@@ -121,15 +121,6 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 	log.Println("Wrote downscaled topology to", *ds_topo_file_ptr)
 
-	// Fitted against the downscaled topology, because the composite spec looks
-	// its causal models up by the services of the topology it generates from.
-	log.Println("Fitting causal model against the downscaled topology")
-	err = gcm.FitGCM(*ds_topo_file_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr)
-	if err != nil {
-		return services, err
-	}
-	log.Println("Wrote fitted causal model to", *ds_causal_info_file_ptr)
-
 	log.Println("Fitting state-level causal models against the downscaled topology")
 	err = gcm.FitStateModels(*ds_topo_file_ptr, *ds_state_data_file_ptr, *ds_state_info_file_ptr, *ds_quantile_points_ptr)
 	if err != nil {
