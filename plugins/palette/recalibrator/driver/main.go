@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +86,9 @@ func main() {
 	must(compose("down"))
 	// every generated system's compose project is "docker": build, so images left by another system
 	// under the same names are not reused (cheap when they are this system's)
+	built := time.Now()
 	must(compose("build"))
+	recordTiming("docker_build", "recalibrator", built)
 	must(compose("up", "-d"))
 	defer compose("down")
 	var services []string
@@ -171,6 +174,24 @@ func nextLabel(labels []string, i int) string {
 	}
 	k, _ := strconv.Atoi(labels[i])
 	return strconv.Itoa(k + 1)
+}
+
+// recordTiming appends a step's duration to PALETTE_TIMINGS (palette's timing package format).
+func recordTiming(phase, step string, start time.Time) {
+	path := os.Getenv("PALETTE_TIMINGS")
+	if path == "" {
+		return
+	}
+	host, _ := os.Hostname()
+	line, _ := json.Marshal(map[string]any{"phase": phase, "step": step, "seconds": time.Since(start).Seconds(),
+		"start": start.UTC(), "host": host, "cpus": runtime.NumCPU()})
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		log.Printf("timing: %v", err)
+		return
+	}
+	defer f.Close()
+	f.Write(append(line, '\n'))
 }
 
 func compose(args ...string) error {

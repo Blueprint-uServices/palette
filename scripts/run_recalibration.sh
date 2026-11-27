@@ -22,6 +22,10 @@ wiring=$repo/examples/uber/wiring
 logs=$out/logs
 mkdir -p "$logs"
 cd "$wiring" || exit 1
+# timings (plugins/palette/timing): the specs record topology and fit, the recalibrator docker_build,
+# this script learning (process + prune + downscale, wall time), compile_wiring and codegen
+export PALETTE_TIMINGS=$out/timings.jsonl
+wiring_bin=$out/.wiring
 
 run() {  # run LOG CMD...: print, or run with output to logs/LOG
   local log=$1; shift
@@ -29,13 +33,24 @@ run() {  # run LOG CMD...: print, or run with output to logs/LOG
   [ -n "$DRY" ] && return 0
   "$@" >> "$logs/$log.log" 2>&1 || { echo "failed, see $logs/$log.log"; exit 1; }
 }
+timing() {  # timing PHASE STEP START: append a record to PALETTE_TIMINGS (START from date +%s)
+  [ -n "$DRY" ] && return 0
+  printf '{"phase": "%s", "step": "%s", "seconds": %d, "start": "%s", "host": "%s", "cpus": %d}\n' "$1" "$2" \
+    $(( $(date +%s) - $3 )) "$(date -u -r "$3" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$3" +%Y-%m-%dT%H:%M:%SZ)" \
+    "$(hostname)" "$(getconf _NPROCESSORS_ONLN)" >> "$PALETTE_TIMINGS"
+}
 gen() {  # gen OUT FLAGS...: Blueprint will not write into an existing output. -o first: Go stops
   [ -n "$DRY" ] || rm -rf "$1"  # parsing flags at the first non-flag argument
   local o=$1; shift
-  run generate go run main.go -o "$o" "$@"
+  run generate "$wiring_bin" -o "$o" "$@"
 }
 
+t0=$(date +%s)  # the wiring program, compiled once, so codegen does not include Go compiling it
+run compile go build -o "$wiring_bin" .
+timing compile_wiring uber "$t0"
+
 if [ -z "$SKIP_FIT" ]; then
+  t0=$(date +%s)  # learning: the whole fit, its topology and fit steps (timed inside) and the I/O between them
   gen build -w process -trace_dirs "$ACTUAL" -topo_file topology.json -causal_data_file causal_data.csv \
     -causal_info_file causal_info.json -filter_report_file trace_filter.json -max_filtered_share 0.5 -fit_gcm=true
   gen prune-build -w prune -pr_topo_in topology.json -pr_topo_out topology_pruned.json -pr_entry_service Service43
@@ -44,17 +59,20 @@ if [ -z "$SKIP_FIT" ]; then
       -ds_services 14 -ds_max_apis 300 -ds_entry_service Service43 -ds_causal_data_file causal_data.csv \
       -ds_causal_info_file causal_info_downscaled.json ;;
   esac
+  timing learning uber "$t0"
 fi
 
 common=(-w recalibrate -entry_service Service43 -recal_targets Service43_Operation102 -recal_tput 5 -recal_duration 5m
         -recal_rounds "$rounds" -work_mech_composite sleep -noise_mech_composite empirical -trace_local_calls)
 for v in $variants; do
+  t0=$(date +%s)
   case $v in
     composite)  gen "recal_$v" "${common[@]}" -topo_file topology_pruned.json -causal_info_file causal_info.json ;;
     downscaled) gen "recal_$v" "${common[@]}" -topo_file topology_downscaled.json -causal_info_file causal_info_downscaled.json \
                   -trace_intervention ;;
     *) echo "unknown variant: $v"; exit 1 ;;
   esac
+  timing codegen "recal_$v" "$t0"
   [ -n "$DRY" ] || { docker builder prune -af > /dev/null; docker image prune -af > /dev/null; }
   run "recalibrator_$v" "./recal_$v/recalibrator/recalibrator" -rounds "$rounds" -python "$python" -out "$out/$v"
   [ -n "$DRY" ] || docker builder prune -af > /dev/null
@@ -67,3 +85,4 @@ for v in $variants; do
   fi
   echo "$(date +%T) $v: $(grep -h 'converged\|calibration:' "$logs/recalibrator_$v.log" 2>/dev/null | tail -2 | tr '\n' ' ')"
 done
+[ -n "$DRY" ] || rm -f "$wiring_bin"
