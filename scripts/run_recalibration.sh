@@ -86,3 +86,26 @@ for v in $variants; do
   echo "$(date +%T) $v: $(grep -h 'converged\|calibration:' "$logs/recalibrator_$v.log" 2>/dev/null | tail -2 | tr '\n' ' ')"
 done
 [ -n "$DRY" ] || rm -f "$wiring_bin"
+# timings summary: seconds per phase and per step (rounds with their parts) -> timings_summary.json
+[ -n "$DRY" ] || [ ! -f "$PALETTE_TIMINGS" ] || "$python" - "$PALETTE_TIMINGS" "$out/timings_summary.json" <<'PY'
+import json, sys
+def hms(s):  # for reading: seconds stay seconds in the JSON
+    s = float(s)
+    if s < 60:
+        return f"{s:.1f} s"
+    m, sec = divmod(round(s), 60)
+    return f"{m}m {sec:02d}s" if m < 60 else f"{m // 60}h {m % 60:02d}m"
+recs = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+phases, steps = {}, {}
+for r in recs:
+    if r["step"].rsplit("/", 1)[-1] != "total":  # a total already sums its rounds
+        phases[r["phase"]] = round(phases.get(r["phase"], 0) + r["seconds"], 3)
+    steps[f'{r["phase"]}/{r["step"]}'] = {"seconds": round(r["seconds"], 3), **({"detail": r["detail"]} if r.get("detail") else {})}
+json.dump({"phases": phases, "steps": steps}, open(sys.argv[2], "w"), indent=1)
+print("timings: " + ", ".join(f"{p} {hms(s)}" for p, s in phases.items()))
+for k, v in steps.items():
+    if k.startswith("recalibration/"):
+        parts = ", ".join(f"{p} {hms(x)}" for p, x in v.get("detail", {}).items()
+                          if p in ("deploy", "workload", "collect", "nudge", "stop"))
+        print(f"  {k}: {hms(v['seconds'])}" + (f" ({parts})" if parts else ""))
+PY

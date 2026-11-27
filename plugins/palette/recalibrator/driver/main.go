@@ -88,7 +88,7 @@ func main() {
 	// under the same names are not reused (cheap when they are this system's)
 	built := time.Now()
 	must(compose("build"))
-	recordTiming("docker_build", "recalibrator", built)
+	recordTiming("docker_build", "recalibrator/"+filepath.Base(outDir), built, nil)
 	must(compose("up", "-d"))
 	defer compose("down")
 	var services []string
@@ -107,10 +107,17 @@ func main() {
 	for k := 2; k <= cfg.Rounds; k++ {
 		labels = append(labels, strconv.Itoa(k))
 	}
-	last := ""
+	last, rounds, converged := "", 0, false
+	recalStart := time.Now()
+	variant := filepath.Base(outDir) // tells runs apart when several recalibrate into one timings file
 	for i, label := range labels {
 		if k, err := strconv.Atoi(label); *from > 0 && (err != nil || k < *from) {
 			continue // done in an earlier run
+		}
+		roundStart, parts := time.Now(), map[string]any{}
+		lap := func(part string, since time.Time) time.Time {
+			parts[part] = time.Since(since).Seconds()
+			return time.Now()
 		}
 		dir := filepath.Join(outDir, "round_"+label)
 		must(os.MkdirAll(dir, 0755))
@@ -124,6 +131,7 @@ func main() {
 		must(compose(append([]string{"restart"}, services...)...))
 		must(compose("restart", jaegerCtr)) // each round's traces in isolation
 		must(waitJaeger(jaeger, 60*time.Second))
+		t := lap("deploy", roundStart)
 
 		wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration, "-outfile", filepath.Join(dir, "stats.csv")}
 		for _, t := range cfg.Targets {
@@ -135,10 +143,13 @@ func main() {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 		must(run(cmd))
+		t = lap("workload", t)
 		time.Sleep(time.Duration(cfg.Settle) * time.Second)
 		n, err := fetchTraces(jaeger, entryService(jaeger, cfg.Entry), cfg.Limit, filepath.Join(dir, "traces.json"))
 		must(err)
 		log.Printf("round %s: %d traces", label, n)
+		t = lap("collect", t)
+		parts["traces"] = n
 
 		next := filepath.Join(outDir, "params_"+nextLabel(labels, i)+".json")
 		nudge := []string{script, "nudge", dir, "--out", next, "--books", filepath.Join(outDir, "books_"+label+".json"),
@@ -147,17 +158,23 @@ func main() {
 			nudge = append(nudge, "--current", params)
 		}
 		must(run(exec.Command(python, nudge...)))
-		last = label
+		t = lap("nudge", t)
+		last, rounds = label, rounds+1
 		if i < 2 {
+			recordTiming("recalibration", variant+"/round_"+label, roundStart, parts)
 			continue
 		}
 		stop := exec.Command(python, script, "stop", "--noise", filepath.Join(outDir, "round_1a"), filepath.Join(outDir, "round_1b"),
 			"--rounds", filepath.Join(outDir, "round_"+labels[i-1]), dir, "--books", filepath.Join(outDir, "books_"+label+".json"))
-		if err := run(stop); err == nil {
+		converged = run(stop) == nil
+		lap("stop", t)
+		recordTiming("recalibration", variant+"/round_"+label, roundStart, parts)
+		if converged {
 			log.Printf("converged after round %s", label)
 			break
 		}
 	}
+	recordTiming("recalibration", variant+"/total", recalStart, map[string]any{"rounds": rounds, "last_round": last, "converged": converged})
 	final := filepath.Join(outDir, "params_"+last+".json")
 	if !fileExists(final) {
 		log.Printf("no params were run (rounds %d): no calibration written", cfg.Rounds)
@@ -176,15 +193,20 @@ func nextLabel(labels []string, i int) string {
 	return strconv.Itoa(k + 1)
 }
 
-// recordTiming appends a step's duration to PALETTE_TIMINGS (palette's timing package format).
-func recordTiming(phase, step string, start time.Time) {
+// recordTiming appends a step's duration to PALETTE_TIMINGS (palette's timing package format), with
+// detail (e.g. a round's parts in seconds) when given.
+func recordTiming(phase, step string, start time.Time, detail map[string]any) {
 	path := os.Getenv("PALETTE_TIMINGS")
 	if path == "" {
 		return
 	}
 	host, _ := os.Hostname()
-	line, _ := json.Marshal(map[string]any{"phase": phase, "step": step, "seconds": time.Since(start).Seconds(),
-		"start": start.UTC(), "host": host, "cpus": runtime.NumCPU()})
+	rec := map[string]any{"phase": phase, "step": step, "seconds": time.Since(start).Seconds(),
+		"start": start.UTC(), "host": host, "cpus": runtime.NumCPU()}
+	if detail != nil {
+		rec["detail"] = detail
+	}
+	line, _ := json.Marshal(rec)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		log.Printf("timing: %v", err)
