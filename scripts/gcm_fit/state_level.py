@@ -75,7 +75,7 @@ def fit_state(rows, edges, concurrent, quantile_points):
   scm = build_scm(edges, "__cost", frame, concurrent)
   return mechanism_params(scm, "__cost", frame, quantile_points)
 
-def fit_start(rows, api, edges, quantile_points, context, slow, held_out):
+def fit_start(rows, api, edges, quantile_points, context, slow, held_out, chain_execs):
   inv = ["trace", "span"]
   local_exec, target = api + "_local_exec", api + "_latency"
   frame = (rows[rows.state == "start"].pivot(index=inv, columns="column", values="value")
@@ -92,14 +92,16 @@ def fit_start(rows, api, edges, quantile_points, context, slow, held_out):
   if parents == [local_exec]:
     values = frame[target].to_numpy()
     params = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-    params.update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
+    if chain_execs:
+      params.update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
     return params
 
   scm = build_scm(edges, target, frame, concurrent=False)
   params = mechanism_params(scm, target, frame, quantile_points)
   values = frame[local_exec].to_numpy()
   params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-  params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
+  if chain_execs:
+    params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
   return params
 
 def fit_state_level(args):
@@ -107,8 +109,10 @@ def fit_state_level(args):
   is_overhead = df.column.str.endswith("_overhead")
   overhead_rows, df = df[is_overhead], df[~is_overhead]
   graphs = parse_state_graphs(args.topology)
-  context = chain_context(df)
-  slow, held_out, slow_share = request_levels(df, context)
+  # the request level's terms live in chain_terms
+  chain_execs, request_level = args.chain_execs, args.chain_execs and args.request_level
+  context = chain_context(df) if chain_execs else {}
+  slow, held_out, slow_share = request_levels(df, context) if request_level else ({}, {}, 0.0)
   by_service = {}
   for api, rows in df.groupby("api"):
     if api not in graphs:
@@ -116,7 +120,8 @@ def fit_state_level(args):
       continue
     states = graphs[api]["states"]
     start_edges, _ = states["start"]
-    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points, context, slow, held_out), "states": [], "transitions": fit_transitions(rows)}
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points, context, slow, held_out, chain_execs),
+             "states": [], "transitions": fit_transitions(rows) if args.chain_transitions else []}
     for state, (edges, concurrent) in states.items():
       if state == "start":
         continue

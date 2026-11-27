@@ -21,6 +21,7 @@ var causal_data_file_ptr = flag.String("causal_data_file", "causal_data.csv", "N
 var causal_info_file_ptr = flag.String("causal_info_file", "causal_info.json", "Name of the file to hold fitted causal parameters")
 var quantile_points_ptr = flag.Int("quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
 var fit_gcm_ptr = flag.Bool("fit_gcm", true, "Fit the causal model after parsing. Off skips it, leaving just the topology and the causal data")
+var request_level_ptr = flag.Bool("request_level", true, "Fit the request level")
 var skew_overlap_us_ptr = flag.Uint64("skew_overlap_us", 1000, "CRISP sibling-overlap threshold in µs: siblings overlapping by less than this are taken as sequential. 0 disables it")
 
 var Process = cmdbuilder.SpecOption{
@@ -102,11 +103,21 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Fitting causal model")
-	err = gcm.FitStateModels(*topo_file_ptr, *causal_data_file_ptr, *causal_info_file_ptr, *quantile_points_ptr)
+	err = gcm.FitStateModels(*topo_file_ptr, *causal_data_file_ptr, *causal_info_file_ptr, *quantile_points_ptr, fitSwitches()...)
 	if err != nil {
 		return services, err
 	}
 	log.Println("Finished fitting causal model")
 
 	return services, nil
+}
+
+func fitSwitches() []string {
+	var args []string
+	for name, on := range map[string]bool{"chain_transitions": *chain_transitions_ptr, "chain_execs": *chain_execs_ptr, "request_level": *request_level_ptr} {
+		if !on {
+			args = append(args, "--no-"+name)
+		}
+	}
+	return args
 }

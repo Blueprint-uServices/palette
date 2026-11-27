@@ -12,6 +12,9 @@ def parse_args():
   parser.add_argument('--state_data', type=str, help="Path to per-state csv file (state-level fit)")
   parser.add_argument('--states_out', type=str, help="Where to save the state-level fit")
   parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
+  parser.add_argument('--chain_transitions', action=argparse.BooleanOptionalAction, default=True, help="Fit transitions conditioned on the call chain")
+  parser.add_argument('--chain_execs', action=argparse.BooleanOptionalAction, default=True, help="Fit local execs conditioned on the caller and grandparent")
+  parser.add_argument('--request_level', action=argparse.BooleanOptionalAction, default=True, help="Fit the request level")
 
   return parser.parse_args()
 

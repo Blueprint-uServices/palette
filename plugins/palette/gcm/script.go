@@ -34,7 +34,7 @@ func FitGCM(topo_file string, csv_data_file string, output_file string, quantile
 	return nil
 }
 
-func FitStateModels(topo_file string, state_data_file string, output_file string, quantilePoints int) error {
+func FitStateModels(topo_file string, state_data_file string, output_file string, quantilePoints int, fitArgs ...string) error {
 	defer timing.Start("fit", "fit_state_models")(map[string]any{"topology": topo_file})
 	path, err := os.Getwd()
 	if err != nil {
@@ -46,7 +46,7 @@ func FitStateModels(topo_file string, state_data_file string, output_file string
 	ofp := filepath.Join(path, output_file)
 	script_p := filepath.Join(path, "../../../scripts/fit_gcm.py")
 
-	cmd := exec.Command("python", "-u", script_p, "--topology", tfp, "--state_data", sdp, "--states_out", ofp, "--quantile_points", strconv.Itoa(quantilePoints))
+	cmd := exec.Command("python", append([]string{"-u", script_p, "--topology", tfp, "--state_data", sdp, "--states_out", ofp, "--quantile_points", strconv.Itoa(quantilePoints)}, fitArgs...)...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 

@@ -18,6 +18,7 @@ import (
 type Record struct {
 	Phase   string         `json:"phase"`
 	Step    string         `json:"step"`
+	Stage   string         `json:"stage,omitempty"`
 	Seconds float64        `json:"seconds"`
 	Start   time.Time      `json:"start"`
 	Host    string         `json:"host"`
@@ -37,11 +38,14 @@ func Start(phase, step string) func(detail map[string]any) {
 	}
 }
 
-// Write appends a record to PALETTE_TIMINGS, filling in the host and CPU count.
+// Write appends a record to PALETTE_TIMINGS, filling in the stage, host and CPU count.
 func Write(r Record) {
 	path := os.Getenv("PALETTE_TIMINGS")
 	if path == "" {
 		return
+	}
+	if r.Stage == "" {
+		r.Stage = os.Getenv("PALETTE_TIMINGS_STAGE")
 	}
 	r.Host, _ = os.Hostname()
 	r.CPUs = runtime.NumCPU()
