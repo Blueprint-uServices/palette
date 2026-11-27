@@ -2,6 +2,7 @@ package toolbox
 
 import (
 	"errors"
+	"github.com/blueprint-uservices/palette/plugins/palette/timing"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ type CouplingPair struct {
 }
 
 func DownscaleTopology(tm *topology.TopologyModifier, target int64, maxVerticesLimit int64) (*topology.Topology, error) {
+	defer timing.Start("topology", "downscale")(map[string]any{"services_before": len(tm.Partitions), "target": target})
 	// Return error if user asks to downscale to 0
 	if target == 0 {
 		return nil, errors.New("Can't downscale to 0")

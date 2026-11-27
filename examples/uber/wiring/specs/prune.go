@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/blueprint-uservices/palette/plugins/palette/timing"
 	"log"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
@@ -23,6 +24,7 @@ var Prune = cmdbuilder.SpecOption{
 
 // Prune to a call graph reachable from one entry point
 func makePruneSpec(spec wiring.WiringSpec) ([]string, error) {
+	defer timing.Start("topology", "prune")(nil)
 	// Exists only to satisfy the SpecOption signature.
 	var services []string
 

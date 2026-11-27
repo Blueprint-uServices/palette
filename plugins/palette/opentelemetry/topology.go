@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/blueprint-uservices/palette/plugins/palette/timing"
 	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
@@ -459,6 +460,8 @@ func (tg *TopologyGenerator) WriteFilterReport(fname string) error {
 }
 
 func (tg *TopologyGenerator) ParseTraces(folder string) error {
+	before, done := tg.TracesSeen.Load(), timing.Start("topology", "parse_traces")
+	defer func() { done(map[string]any{"dir": folder, "traces": tg.TracesSeen.Load() - before}) }()
 	var wg sync.WaitGroup
 	ch := make(chan string)
 
@@ -518,6 +521,7 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 }
 
 func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
+	defer timing.Start("topology", "generate_topology")(nil)
 	var topo topology.Topology
 
 	// Convert stats to topology

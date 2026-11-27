@@ -6,9 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+
+	"github.com/blueprint-uservices/palette/plugins/palette/timing"
 )
 
 func FitGCM(topo_file string, csv_data_file string, output_file string, quantilePoints int) error {
+	defer timing.Start("fit", "fit_api_models")(map[string]any{"topology": topo_file})
 	path, err := os.Getwd()
 	if err != nil {
 		return err
@@ -32,6 +35,7 @@ func FitGCM(topo_file string, csv_data_file string, output_file string, quantile
 }
 
 func FitStateModels(topo_file string, state_data_file string, output_file string, quantilePoints int) error {
+	defer timing.Start("fit", "fit_state_models")(map[string]any{"topology": topo_file})
 	path, err := os.Getwd()
 	if err != nil {
 		return err
