@@ -4,7 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blueprint-uservices/blueprint/examples/dsb_hotel/workflow/hotelreservation"
@@ -40,9 +42,41 @@ func NewComplexWorkload(ctx context.Context, frontend hotelreservation.FrontEndS
 
 type FnType func() error
 
-func statWrapper(fn FnType) workload.Stat {
+// DIAG: error messages per API, printed after the stats.
+var errCounts sync.Map
+
+func countErr(api string, err error) {
+	msg := err.Error()
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	n, _ := errCounts.LoadOrStore(api+": "+msg, new(int64))
+	mu.Lock()
+	*n.(*int64)++
+	mu.Unlock()
+}
+
+var mu sync.Mutex
+
+func printErrs() {
+	var lines []string
+	errCounts.Range(func(k, v any) bool {
+		lines = append(lines, fmt.Sprintf("%8d  %s", *v.(*int64), k))
+		return true
+	})
+	sort.Sort(sort.Reverse(sort.StringSlice(lines)))
+	fmt.Println("DIAG errors by API and message:")
+	for _, l := range lines {
+		fmt.Println(l)
+	}
+}
+
+func statWrapper(api string, fn FnType) workload.Stat {
 	start := time.Now()
 	err := fn()
+	if err != nil {
+		countErr(api, err)
+	}
 	duration := time.Since(start)
 	s := workload.Stat{}
 	s.Start = start.UnixNano()
@@ -55,7 +89,7 @@ func (w *complexWldGen) RunSearchHandler(ctx context.Context) workload.Stat {
 	lat, lon, indate, outdate := GenSearchHandler()
 	customerName := "Blueprint User"
 	locale := "en"
-	return statWrapper(func() error {
+	return statWrapper("SearchHandler", func() error {
 		_, err := w.frontend.SearchHandler(ctx, customerName, indate, outdate, lat, lon, locale)
 
 		return err
@@ -64,7 +98,7 @@ func (w *complexWldGen) RunSearchHandler(ctx context.Context) workload.Stat {
 
 func (w *complexWldGen) RunUserHandler(ctx context.Context) workload.Stat {
 	username, password := GenUserHandler()
-	return statWrapper(func() error {
+	return statWrapper("UserHandler", func() error {
 		_, err := w.frontend.UserHandler(ctx, username, password)
 
 		return err
@@ -73,7 +107,7 @@ func (w *complexWldGen) RunUserHandler(ctx context.Context) workload.Stat {
 
 func (w *complexWldGen) RunRecommendHandler(ctx context.Context) workload.Stat {
 	lat, lon, req := GenRecommendHandler()
-	return statWrapper(func() error {
+	return statWrapper("RecommendHandler", func() error {
 		_, err := w.frontend.RecommendHandler(ctx, lat, lon, req, "en")
 
 		return err
@@ -82,7 +116,7 @@ func (w *complexWldGen) RunRecommendHandler(ctx context.Context) workload.Stat {
 
 func (w *complexWldGen) RunReservationHandler(ctx context.Context) workload.Stat {
 	indate, outdate, hotelid, username, password, customername, roomnumber := GenReservationHandler()
-	return statWrapper(func() error {
+	return statWrapper("ReservationHandler", func() error {
 		_, err := w.frontend.ReservationHandler(ctx, indate, outdate, hotelid, customername, username, password, roomnumber)
 
 		return err
@@ -134,6 +168,7 @@ func (w *complexWldGen) Run(ctx context.Context) error {
 	// Run the workload
 	engine.RunOpenLoop(ctx)
 	// Print statistics from the workload
+	defer printErrs()
 	return engine.PrintStats()
 }
 
