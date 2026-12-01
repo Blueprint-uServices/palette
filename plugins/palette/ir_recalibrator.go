@@ -29,6 +29,7 @@ type RecalibratorConfig struct {
 	Alpha    float64            `json:"alpha"`
 	Limit    int                `json:"limit"`
 	Settle   int                `json:"settle"`
+	Windows  string             `json:"windows"` // shared (one window, targets in equal shares) or per_target (one window each, at the full rate)
 	Network  map[string]float64 `json:"network"` // the model's mean network per callee (µs): the hop recalibrate.py expects
 }
 

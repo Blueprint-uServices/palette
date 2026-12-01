@@ -45,6 +45,7 @@ type config struct {
 	Alpha    float64  `json:"alpha"`    // damping of the nudge
 	Limit    int      `json:"limit"`    // traces fetched from Jaeger per round
 	Settle   int      `json:"settle"`   // seconds for the trace export to flush
+	Windows  string   `json:"windows"`  // shared: one window, the targets in equal shares; per_target: one window per target at the full rate
 	Workload string   `json:"workload_cmd"`
 }
 
@@ -70,10 +71,22 @@ func main() {
 	flag.IntVar(&cfg.Tput, "tput", cfg.Tput, "workload requests per second")
 	flag.StringVar(&cfg.Duration, "duration", cfg.Duration, "workload duration per round")
 	flag.StringVar(&python, "python", "python", "a Python with dowhy, for recalibrate.py")
+	flag.StringVar(&cfg.Windows, "windows", cfg.Windows, "shared: one window per round, the targets in equal shares; per_target: one window per target at the full rate")
 	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
 	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
 	flag.Parse()
+	windows := [][]string{cfg.Targets}
+	switch cfg.Windows {
+	case "", "shared":
+	case "per_target":
+		windows = nil
+		for _, t := range cfg.Targets {
+			windows = append(windows, []string{t})
+		}
+	default:
+		log.Fatalf("windows %q: want shared or per_target", cfg.Windows)
+	}
 	script := filepath.Join(here, "recalibrate.py")
 	if err := os.MkdirAll(outDir, 0755); err != nil {
 		log.Fatal(err)
@@ -136,36 +149,47 @@ func main() {
 		}
 		log.Printf("round %s: %d service containers, params %v", label, len(services), fileExists(params))
 		must(compose(append([]string{"restart"}, services...)...))
-		must(compose("restart", jaegerCtr)) // each round's traces in isolation
-		must(waitJaeger(jaeger, 60*time.Second))
 		t := lap("deploy", roundStart)
 
-		wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration}
-		share, extra := 100/len(cfg.Targets), 100%len(cfg.Targets)
-		for i, t := range cfg.Targets {
-			s := share
-			if i < extra {
-				s++
-			}
-			wl = append(wl, "-"+t, strconv.Itoa(s))
-		}
 		wlgen := filepath.Join(root, "wlgen", "wlgen_proc", "wlgen_proc", "wlgen_proc")
-		cmd := exec.Command(wlgen, wl...)
-		if cfg.Workload != "" {
-			cmd = exec.Command("sh", append([]string{"-c", cfg.Workload + ` "$@"`, "recalibrator"}, wl...)...)
+		n, workload, collect := 0, 0.0, 0.0
+		for _, w := range windows {
+			must(compose("restart", jaegerCtr)) // each window's traces in isolation
+			must(waitJaeger(jaeger, 60*time.Second))
+			wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration}
+			share, extra := 100/len(w), 100%len(w)
+			for i, t := range w {
+				s := share
+				if i < extra {
+					s++
+				}
+				wl = append(wl, "-"+t, strconv.Itoa(s))
+			}
+			cmd := exec.Command(wlgen, wl...)
+			if cfg.Workload != "" {
+				cmd = exec.Command("sh", append([]string{"-c", cfg.Workload + ` "$@"`, "recalibrator"}, wl...)...)
+			}
+			cmd.Dir, cmd.Env = root, append(os.Environ(), "PALETTE_BUILD="+root, "PALETTE_WLGEN="+wlgen)
+			for k, v := range env {
+				cmd.Env = append(cmd.Env, k+"="+v)
+			}
+			began := time.Now()
+			must(run(cmd))
+			workload += time.Since(began).Seconds()
+			began = time.Now()
+			time.Sleep(time.Duration(cfg.Settle) * time.Second)
+			file := "traces.json" // recalibrate.py reads every *.json in the round
+			if len(windows) > 1 {
+				file = "traces_" + w[0] + ".json"
+			}
+			k, err := fetchTraces(jaeger, entryService(jaeger, cfg.Entry), cfg.Limit, filepath.Join(dir, file))
+			must(err)
+			log.Printf("round %s: %d traces (%s)", label, k, strings.Join(w, ","))
+			n += k
+			collect += time.Since(began).Seconds()
 		}
-		cmd.Dir, cmd.Env = root, append(os.Environ(), "PALETTE_BUILD="+root, "PALETTE_WLGEN="+wlgen)
-		for k, v := range env {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
-		must(run(cmd))
-		t = lap("workload", t)
-		time.Sleep(time.Duration(cfg.Settle) * time.Second)
-		n, err := fetchTraces(jaeger, entryService(jaeger, cfg.Entry), cfg.Limit, filepath.Join(dir, "traces.json"))
-		must(err)
-		log.Printf("round %s: %d traces", label, n)
-		t = lap("collect", t)
-		parts["traces"] = n
+		parts["workload"], parts["collect"], parts["traces"] = workload, collect, n
+		t = time.Now()
 
 		next := filepath.Join(outDir, "params_"+nextLabel(labels, i)+".json")
 		nudge := []string{script, "nudge", dir, "--out", next, "--books", filepath.Join(outDir, "books_"+label+".json"),
