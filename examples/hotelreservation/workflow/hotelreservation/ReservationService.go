@@ -24,6 +24,10 @@ type ReservationServiceImpl struct {
 	NumRequests  int64
 }
 
+// roomCapacityScale multiplies DeathStarBench's room counts (200-300 per hotel), so that load
+// windows of up to 10k req/s with equal API shares do not fill the hotels.
+const roomCapacityScale = 20
+
 func initReservationDB(ctx context.Context, db backend.NoSQLDatabase) error {
 
 	c, err := db.GetCollection(ctx, "reservation-db", "reservation")
@@ -36,32 +40,32 @@ func initReservationDB(ctx context.Context, db backend.NoSQLDatabase) error {
 	}
 
 	c, err = db.GetCollection(ctx, "reservation-db", "number")
-	err = c.InsertOne(ctx, &HotelNumber{"1", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"1", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
 
-	err = c.InsertOne(ctx, &HotelNumber{"2", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"2", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
 
-	err = c.InsertOne(ctx, &HotelNumber{"3", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"3", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
 
-	err = c.InsertOne(ctx, &HotelNumber{"4", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"4", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
 
-	err = c.InsertOne(ctx, &HotelNumber{"5", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"5", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
 
-	err = c.InsertOne(ctx, &HotelNumber{"6", 200})
+	err = c.InsertOne(ctx, &HotelNumber{"6", 200 * roomCapacityScale})
 	if err != nil {
 		return err
 	}
@@ -75,7 +79,7 @@ func initReservationDB(ctx context.Context, db backend.NoSQLDatabase) error {
 		} else if i%3 == 2 {
 			room_num = 250
 		}
-		err = c.InsertOne(ctx, &HotelNumber{hotel_id, room_num})
+		err = c.InsertOne(ctx, &HotelNumber{hotel_id, room_num * roomCapacityScale})
 		if err != nil {
 			return err
 		}
