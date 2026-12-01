@@ -374,8 +374,13 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 			return service_names, fmt.Errorf("call_latency wall: static correction is defined over reported model latencies")
 		}
 		G.WallClock = true
+	case "overhead":
+		if G.Recalibrated {
+			return service_names, fmt.Errorf("call_latency overhead: static correction already adds the learned overhead")
+		}
+		G.AddOverhead = true
 	default:
-		return service_names, fmt.Errorf("call_latency %q: want reported or wall", callLatency)
+		return service_names, fmt.Errorf("call_latency %q: want reported, wall or overhead", callLatency)
 	}
 
 	for name, spec := range all_services {

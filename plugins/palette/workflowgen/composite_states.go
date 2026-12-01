@@ -25,6 +25,7 @@ type StateCompositeGenerator struct {
 	Recalibrated     bool // static: work = own part + its recalibration param (gcm.Param), no live correction
 	RecordWork       bool // add each call's books to its span (gcm.RecordWork)
 	WallClock        bool // a call's cost input is its measured wall time, not the callee's reported latency
+	AddOverhead      bool // a remote call's cost input adds a draw of its learned overhead, as static does
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -74,7 +75,7 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 	if !g.ChainExecs {
 		slowShare = 0
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShare, g.Recalibrated, g.RecordWork, g.WallClock}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShare, g.Recalibrated, g.RecordWork, g.WallClock, g.AddOverhead}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
@@ -86,6 +87,7 @@ type stateCompositeArgs struct {
 	Recalibrated bool
 	RecordWork   bool
 	WallClock    bool
+	AddOverhead  bool
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -153,7 +155,8 @@ type stateCompositeStateArgs struct {
 	// the caller's client span), added to the number only
 	Calls     []stateCall
 	Choice    *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
-	WallClock bool
+	WallClock   bool
+	AddOverhead bool
 }
 
 type stateCostModel struct {
@@ -215,6 +218,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.WorkMech = f.WorkloadMechanism
 		args.Static = f.Recalibrated
 		args.WallClock = f.WallClock
+		args.AddOverhead = f.AddOverhead
 		if t, ok := f.Choices[apiName][state.ID]; ok {
 			choice, err := newChoice(t, funcs, apiName)
 			if err != nil {
@@ -418,7 +422,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		{{- else if and $c.IsLocal $c.OriginIface -}}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3 - gap) + gap
 		{{- else -}}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and $.Static (not $c.IsLocal))}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and (or $.Static $.AddOverhead) (not $c.IsLocal))}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 		{{- end}}
 		return nil
 	}

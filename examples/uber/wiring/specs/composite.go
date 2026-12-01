@@ -25,7 +25,7 @@ var trace_intervention_ptr = flag.Bool("trace_intervention", false, "Calls downs
 var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Calls local in the original system record their server span")
 var correction_ptr = flag.String("correction", "live", "live: each API spends its model's latency - the time elapsed before its work, and reports it to its caller; static: it does its own part of its model latency (its children's reported model latencies as inputs) plus its recalibration param, read at startup from /palette_calibration.json (calibrate_loop.py), nothing measured at runtime")
 var record_work_ptr = flag.Bool("record_work", false, "Each API call adds a palette.work span event with its target, exec and work, each modelled call gap a palette.call event")
-var call_latency_ptr = flag.String("call_latency", "reported", "a call's cost input: reported (the callee's model latency) or wall (its measured wall time; live correction only)")
+var call_latency_ptr = flag.String("call_latency", "reported", "a call's cost input: reported (the callee's model latency), wall (its measured wall time) or overhead (reported + a draw of the learned overhead); wall and overhead are live correction only")
 
 var Composite = cmdbuilder.SpecOption{
 	Name:        "composite",
