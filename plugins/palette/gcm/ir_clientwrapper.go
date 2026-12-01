@@ -173,8 +173,7 @@ func New_{{.Name}}(ctx context.Context, client {{.ServerIfaceName}}) (*{{.Name}}
 {{$receiver := .Name -}}
 {{range $_, $f := .Impl.Methods}}
 func (handler *{{$receiver}}) {{$f.Name -}} ({{ArgVarsAndTypes $f "ctx context.Context"}}) ({{RetVarsAndTypes $f "err error"}}) {
-	baggage, _ := gcm.GetBaggage(ctx)
-	bag_ctx := baggage.Serialize()
+	bag_ctx := gcm.OutgoingOf(ctx)
 	var ret_baggage map[string]float64
 	{{RetVars $f "ret_baggage" "err"}} = handler.Client.{{$f.Name}}({{ArgVars $f "ctx"}}, bag_ctx)
 	if reply := gcm.GetReply(ctx); reply != nil {

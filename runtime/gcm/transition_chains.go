@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"strconv"
+	"strings"
 )
 
 // Chain is the APIs above an invocation in its call chain, outermost first, as
@@ -76,6 +77,19 @@ func EnterLevel(in, out *CausalBaggage, share float64) {
 		slow = 1
 	}
 	out.Set(slowKey, slow)
+}
+
+// Outgoing is the part of an entered invocation's baggage its callees read: its chain, __self and __slow.
+func Outgoing(b *CausalBaggage) map[string]float64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	out := make(map[string]float64, int(b.Context[chainLenKey])+3)
+	for k, v := range b.Context {
+		if k == selfKey || k == slowKey || strings.HasPrefix(k, chainKeyPrefix) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func SlowFrom(ctx context.Context) bool {

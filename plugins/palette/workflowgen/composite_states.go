@@ -342,7 +342,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- if $fsm.SlowShare}}
 	gcm.EnterLevel(in, baggage, {{$fsm.SlowShare}})
 	{{- end}}
-	ctx = gcm.SetBaggage(ctx, baggage)
+	ctx = gcm.WithOutgoing(gcm.SetBaggage(ctx, baggage), gcm.Outgoing(baggage))
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {
 		return []byte{}, err
@@ -393,12 +393,8 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	}
 	latency := make([]float64, {{$length}})
-	err_chan := make(chan error, {{$length}})
-	var wg sync.WaitGroup
-	wg.Add({{$length}})
 	{{range $i, $c := .Calls -}}
-	go func() {
-		defer wg.Done()
+	call_{{$i}} := func() error {
 		start := time.Now()
 		call_ctx, {{if $.WallClock}}_{{else}}reply{{end}} := gcm.WithReply(ctx)
 		{{if and $c.IsLocal $c.OriginIface -}}
@@ -415,8 +411,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
 		{{- end}}
 		if err != nil {
-			err_chan <- err
-			return
+			return err
 		}
 		{{if $.WallClock -}}
 		latency[{{$i}}] = float64(time.Since(start).Nanoseconds()) / 1e3{{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
@@ -425,6 +420,23 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		{{- else -}}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and $.Static (not $c.IsLocal))}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 		{{- end}}
+		return nil
+	}
+	{{end -}}
+	{{if eq $length 1 -}}
+	if err := call_0(); err != nil {
+		return []byte{}, err
+	}
+	{{- else -}}
+	err_chan := make(chan error, {{$length}})
+	var wg sync.WaitGroup
+	wg.Add({{$length}})
+	{{range $i, $_ := .Calls -}}
+	go func() {
+		defer wg.Done()
+		if err := call_{{$i}}(); err != nil {
+			err_chan <- err
+		}
 	}()
 	{{end -}}
 	wg.Wait()
@@ -433,6 +445,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	default:
 	}
+	{{- end}}
 	{{range $i, $c := .Calls -}}
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
 	{{end -}}

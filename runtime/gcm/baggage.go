@@ -76,6 +76,21 @@ func SetBaggage(ctx context.Context, baggage *CausalBaggage) context.Context {
 	return context.WithValue(ctx, CAUSAL_CONTEXT_KEY, baggage)
 }
 
+const OUTGOING_CONTEXT_KEY = "causal_outgoing"
+
+func WithOutgoing(ctx context.Context, outgoing map[string]float64) context.Context {
+	return context.WithValue(ctx, OUTGOING_CONTEXT_KEY, outgoing)
+}
+
+// OutgoingOf is the map set by WithOutgoing, else a copy of the whole baggage; it is only read.
+func OutgoingOf(ctx context.Context) map[string]float64 {
+	if outgoing, ok := ctx.Value(OUTGOING_CONTEXT_KEY).(map[string]float64); ok {
+		return outgoing
+	}
+	baggage, _ := GetBaggage(ctx)
+	return baggage.Serialize()
+}
+
 const REPLY_CONTEXT_KEY = "causal_reply"
 
 // WithReply gives each call its own reply baggage, so concurrent calls don't collide.
