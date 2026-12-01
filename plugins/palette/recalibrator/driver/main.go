@@ -1,7 +1,12 @@
 // Command recalibrator recalibrates the static composite it was generated with (wiring spec
 // "recalibrate", plugins/palette/ir_recalibrator.go). Run from the build output:
 //
-//	./recalibrator/recalibrator [-rounds 5] [-python python]
+//	./recalibrator/recalibrator [-rounds 5] [-python python] [-workload_cmd CMD]
+//
+// -workload_cmd runs sh -c 'CMD "$@"' with the generator's arguments (-tput, -duration, one -<API> <share>
+// per target) instead of the generator, in the build root, with .local.env, PALETTE_BUILD and PALETTE_WLGEN
+// set. It returns once every request has completed, exits 0 if the load was generated, and leaves the
+// containers alone.
 //
 // It deploys the composite (docker/), then runs rounds: 1a and 1b with no params (1b also gives the
 // noise band), then rounds 2, 3, ... each with the params nudged from the round before (-from resumes
@@ -40,6 +45,7 @@ type config struct {
 	Alpha    float64  `json:"alpha"`    // damping of the nudge
 	Limit    int      `json:"limit"`    // traces fetched from Jaeger per round
 	Settle   int      `json:"settle"`   // seconds for the trace export to flush
+	Workload string   `json:"workload_cmd"`
 }
 
 var root, dockerDir, outDir, python string
@@ -64,6 +70,7 @@ func main() {
 	flag.IntVar(&cfg.Tput, "tput", cfg.Tput, "workload requests per second")
 	flag.StringVar(&cfg.Duration, "duration", cfg.Duration, "workload duration per round")
 	flag.StringVar(&python, "python", "python", "a Python with dowhy, for recalibrate.py")
+	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
 	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
 	flag.Parse()
@@ -133,12 +140,21 @@ func main() {
 		must(waitJaeger(jaeger, 60*time.Second))
 		t := lap("deploy", roundStart)
 
-		wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration, "-outfile", filepath.Join(dir, "stats.csv")}
-		for _, t := range cfg.Targets {
-			wl = append(wl, "-"+t, strconv.Itoa(100/len(cfg.Targets)))
+		wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration}
+		share, extra := 100/len(cfg.Targets), 100%len(cfg.Targets)
+		for i, t := range cfg.Targets {
+			s := share
+			if i < extra {
+				s++
+			}
+			wl = append(wl, "-"+t, strconv.Itoa(s))
 		}
-		cmd := exec.Command(filepath.Join(root, "wlgen", "wlgen_proc", "wlgen_proc", "wlgen_proc"), wl...)
-		cmd.Dir, cmd.Env = root, os.Environ()
+		wlgen := filepath.Join(root, "wlgen", "wlgen_proc", "wlgen_proc", "wlgen_proc")
+		cmd := exec.Command(wlgen, wl...)
+		if cfg.Workload != "" {
+			cmd = exec.Command("sh", append([]string{"-c", cfg.Workload + ` "$@"`, "recalibrator"}, wl...)...)
+		}
+		cmd.Dir, cmd.Env = root, append(os.Environ(), "PALETTE_BUILD="+root, "PALETTE_WLGEN="+wlgen)
 		for k, v := range env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
@@ -282,6 +298,9 @@ func fetchTraces(jaeger, service string, limit int, path string) (int, error) {
 	}
 	if len(res.Data) == 0 {
 		return 0, errors.New("jaeger returned no traces for " + service)
+	}
+	if len(res.Data) >= limit {
+		return 0, fmt.Errorf("jaeger returned %d traces, the limit: the round may be cut short", len(res.Data))
 	}
 	return len(res.Data), os.WriteFile(path, body, 0644)
 }
