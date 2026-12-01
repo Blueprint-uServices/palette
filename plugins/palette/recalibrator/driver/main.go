@@ -46,10 +46,12 @@ type config struct {
 	Limit    int      `json:"limit"`    // traces fetched from Jaeger per round
 	Settle   int      `json:"settle"`   // seconds for the trace export to flush
 	Windows  string   `json:"windows"`  // shared: one window, the targets in equal shares; per_target: one window per target at the full rate
+	Sample   float64  `json:"sample"`   // share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request
 	Workload string   `json:"workload_cmd"`
 }
 
 var root, dockerDir, outDir, python string
+var composeFiles []string // -f arguments for every compose call: the sampling override, when sampling
 
 func main() {
 	exe, err := os.Executable()
@@ -71,6 +73,7 @@ func main() {
 	flag.IntVar(&cfg.Tput, "tput", cfg.Tput, "workload requests per second")
 	flag.StringVar(&cfg.Duration, "duration", cfg.Duration, "workload duration per round")
 	flag.StringVar(&python, "python", "python", "a Python with dowhy, for recalibrate.py")
+	flag.Float64Var(&cfg.Sample, "sample", cfg.Sample, "share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request")
 	flag.StringVar(&cfg.Windows, "windows", cfg.Windows, "shared: one window per round, the targets in equal shares; per_target: one window per target at the full rate")
 	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
@@ -98,6 +101,9 @@ func main() {
 	}
 	if err := copyFile(filepath.Join(root, ".local.env"), filepath.Join(dockerDir, ".env")); err != nil {
 		log.Fatal(err)
+	}
+	if cfg.Sample > 0 && cfg.Sample < 1 {
+		must(writeSamplingOverride(cfg.Sample))
 	}
 	_, port, _ := strings.Cut(env["JAEGER_UI_BIND_ADDR"], ":")
 	jaeger := "http://localhost:" + port
@@ -256,14 +262,42 @@ func recordTiming(phase, step string, start time.Time, detail map[string]any) {
 	f.Write(append(line, '\n'))
 }
 
+// writeSamplingOverride makes every service but Jaeger trace only a share of the requests: the root
+// decides, the services downstream follow it.
+func writeSamplingOverride(sample float64) error {
+	out, err := composeOut("config", "--services")
+	if err != nil {
+		return err
+	}
+	env := map[string]string{"OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
+		"OTEL_TRACES_SAMPLER_ARG": strconv.FormatFloat(sample, 'g', -1, 64)}
+	services := map[string]any{}
+	for _, s := range strings.Fields(out) {
+		if !strings.Contains(s, "jaeger") {
+			services[s] = map[string]any{"environment": env}
+		}
+	}
+	blob, err := json.MarshalIndent(map[string]any{"services": services}, "", "  ")
+	if err != nil {
+		return err
+	}
+	const override = "docker-compose.sample.json"
+	if err := os.WriteFile(filepath.Join(dockerDir, override), blob, 0644); err != nil {
+		return err
+	}
+	composeFiles = []string{"-f", "docker-compose.yml", "-f", override}
+	log.Printf("tracing %g of requests (%s)", sample, override)
+	return nil
+}
+
 func compose(args ...string) error {
-	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
+	cmd := exec.Command("docker", append(append([]string{"compose"}, composeFiles...), args...)...)
 	cmd.Dir = dockerDir
 	return run(cmd)
 }
 
 func composeOut(args ...string) (string, error) {
-	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
+	cmd := exec.Command("docker", append(append([]string{"compose"}, composeFiles...), args...)...)
 	cmd.Dir = dockerDir
 	out, err := cmd.Output()
 	return string(out), err
