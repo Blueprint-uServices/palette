@@ -25,8 +25,8 @@ type ReservationServiceImpl struct {
 }
 
 // roomCapacityScale multiplies DeathStarBench's room counts (200-300 per hotel), so that load
-// windows of up to 10k req/s with equal API shares do not fill the hotels.
-const roomCapacityScale = 20
+// windows of up to 20k req/s with equal API shares do not fill the hotels.
+const roomCapacityScale = 40
 
 func initReservationDB(ctx context.Context, db backend.NoSQLDatabase) error {
 
