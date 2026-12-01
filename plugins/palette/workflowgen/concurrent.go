@@ -16,7 +16,9 @@ import (
 	"time"
 	{{- end}}
 )
-
+{{if .Spec.HasOutcalls}}
+var _ sync.WaitGroup // a service whose APIs each make one call does not use sync
+{{end}}
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte) ([]byte, error)
@@ -49,7 +51,15 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- end }}
 	{{end -}}
 	{{$length := len $f.Outcalls}}
-	{{ if $length }}
+	{{ if eq $length 1 }}
+	{{- with index $f.Outcalls 0}}
+	if rand.Intn(100) <= {{.Probability}} {
+		if _, err := handler.{{if .IsLocal}}{{.APIName}}{{else}}{{.ServiceName}}.{{.APIName}}{{end}}(ctx, make([]byte, {{.MsgSize}})); err != nil {
+			return []byte{}, err
+		}
+	}
+	{{- end}}
+	{{ else if $length }}
 	err_chan := make(chan error, {{$length}})
 	var wg sync.WaitGroup
 	wg.Add({{$length}})
