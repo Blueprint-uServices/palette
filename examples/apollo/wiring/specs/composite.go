@@ -25,6 +25,7 @@ var trace_intervention_ptr = flag.Bool("trace_intervention", false, "Calls downs
 var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Calls local in the original system record their server span")
 var correction_ptr = flag.String("correction", "live", "live: each API spends its model's latency - the time elapsed before its work, and reports it to its caller; static: it does its own part of its model latency (its children's reported model latencies as inputs) plus its recalibration param, read at startup from /palette_calibration.json (calibrate_loop.py), nothing measured at runtime")
 var record_work_ptr = flag.Bool("record_work", false, "Each API call adds a palette.work span event with its target, exec and work, each modelled call gap a palette.call event")
+var call_latency_ptr = flag.String("call_latency", "reported", "a call's cost input: reported (the callee's model latency) or wall (its measured wall time; live correction only)")
 var workload_service_composite = flag.String("workload_service", "", "Service to drive the workload against. Defaults to the topology's entry service, which keeps working after interventions rename services.")
 
 var Composite = cmdbuilder.SpecOption{
@@ -69,7 +70,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		if perr != nil {
 			return services, perr
 		}
-		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr, *trace_intervention_ptr, *trace_local_calls_ptr, *correction_ptr, *record_work_ptr)
+		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr, *trace_intervention_ptr, *trace_local_calls_ptr, *correction_ptr, *record_work_ptr, *call_latency_ptr)
 	default:
 		return services, errors.New("unknown -composite_models " + *composite_models_ptr + ", valid options are: api, state")
 	}

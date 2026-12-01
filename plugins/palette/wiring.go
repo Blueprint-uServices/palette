@@ -317,7 +317,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, traceIntervention bool, traceLocalCalls bool, correction string, recordWork bool) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, traceIntervention bool, traceLocalCalls bool, correction string, recordWork bool, callLatency string) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -367,6 +367,16 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		return service_names, fmt.Errorf("correction %q: want live or static", correction)
 	}
 	G.RecordWork = recordWork
+	switch callLatency {
+	case "reported":
+	case "wall":
+		if G.Recalibrated {
+			return service_names, fmt.Errorf("call_latency wall: static correction is defined over reported model latencies")
+		}
+		G.WallClock = true
+	default:
+		return service_names, fmt.Errorf("call_latency %q: want reported or wall", callLatency)
+	}
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
