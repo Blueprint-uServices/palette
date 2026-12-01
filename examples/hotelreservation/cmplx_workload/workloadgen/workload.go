@@ -2,8 +2,10 @@ package workloadgen
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -47,6 +49,10 @@ var errCounts sync.Map
 
 func countErr(api string, err error) {
 	msg := err.Error()
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		msg = ue.Op + ": " + ue.Err.Error()
+	}
 	if len(msg) > 200 {
 		msg = msg[:200]
 	}
