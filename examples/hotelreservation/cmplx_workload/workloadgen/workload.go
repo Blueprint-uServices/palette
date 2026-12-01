@@ -59,8 +59,19 @@ func countErr(api string, err error) {
 	n, _ := errCounts.LoadOrStore(api+": "+msg, new(int64))
 	mu.Lock()
 	*n.(*int64)++
+	bucket := int(time.Since(runStart) / (30 * time.Second))
+	if errBuckets[api+": "+msg] == nil {
+		errBuckets[api+": "+msg] = map[int]int64{}
+	}
+	errBuckets[api+": "+msg][bucket]++
 	mu.Unlock()
 }
+
+// DIAG: the same errors per 30 s bucket from the start of the run.
+var (
+	runStart   = time.Now()
+	errBuckets = map[string]map[int]int64{}
+)
 
 var mu sync.Mutex
 
@@ -74,6 +85,27 @@ func printErrs() {
 	fmt.Println("DIAG errors by API and message:")
 	for _, l := range lines {
 		fmt.Println(l)
+	}
+	last := 0
+	for _, b := range errBuckets {
+		for i := range b {
+			if i > last {
+				last = i
+			}
+		}
+	}
+	keys := make([]string, 0, len(errBuckets))
+	for k := range errBuckets {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	fmt.Println("DIAG errors per 30 s bucket:")
+	for _, k := range keys {
+		row := make([]string, last+1)
+		for i := range row {
+			row[i] = fmt.Sprint(errBuckets[k][i])
+		}
+		fmt.Printf("  %s: %s\n", k, strings.Join(row, " "))
 	}
 }
 
@@ -172,6 +204,7 @@ func (w *complexWldGen) Run(ctx context.Context) error {
 		return err
 	}
 	// Run the workload
+	runStart = time.Now()
 	engine.RunOpenLoop(ctx)
 	// Print statistics from the workload
 	defer printErrs()

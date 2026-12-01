@@ -34,6 +34,7 @@ func NewFrontEndServiceImpl(ctx context.Context, searchService SearchService, pr
 func (f *FrontEndServiceImpl) SearchHandler(ctx context.Context, customerName string, inDate string, outDate string, lat float64, lon float64, locale string) ([]HotelProfile, error) {
 	nearby_hotels, err := f.searchService.Nearby(ctx, lat, lon, inDate, outDate)
 	if err != nil {
+		diagErr("searchService.Nearby", err)
 		return []HotelProfile{}, err
 	}
 	if locale == "" {
@@ -41,10 +42,12 @@ func (f *FrontEndServiceImpl) SearchHandler(ctx context.Context, customerName st
 	}
 	available_hotels, err := f.reservationService.CheckAvailability(ctx, "", nearby_hotels, inDate, outDate, 1)
 	if err != nil {
+		diagErr("reservationService.CheckAvailability", err)
 		return []HotelProfile{}, nil
 	}
 	profiles, err := f.profileService.GetProfiles(ctx, available_hotels, locale)
 	if err != nil {
+		diagErr("profileService.GetProfiles", err)
 		return []HotelProfile{}, err
 	}
 	return profiles, nil
@@ -56,6 +59,7 @@ func (f *FrontEndServiceImpl) RecommendHandler(ctx context.Context, lat float64,
 	}
 	recommended_hotels, err := f.recommendationService.GetRecommendations(ctx, require, lat, lon)
 	if err != nil {
+		diagErr("recommendationService.GetRecommendations", err)
 		return []HotelProfile{}, err
 	}
 	if locale == "" {
@@ -63,6 +67,7 @@ func (f *FrontEndServiceImpl) RecommendHandler(ctx context.Context, lat float64,
 	}
 	profiles, err := f.profileService.GetProfiles(ctx, recommended_hotels, locale)
 	if err != nil {
+		diagErr("profileService.GetProfiles", err)
 		return []HotelProfile{}, err
 	}
 	return profiles, nil
@@ -74,6 +79,9 @@ func (f *FrontEndServiceImpl) UserHandler(ctx context.Context, username string, 
 	}
 	exists, err := f.userService.CheckUser(ctx, username, password)
 	if err != nil || !exists {
+		if err != nil {
+			diagErr("userService.CheckUser", err)
+		}
 		return "Invalid Credentials", errors.New("Invalid Credentials")
 	}
 	return "Login successful", nil
@@ -98,6 +106,7 @@ func (f *FrontEndServiceImpl) ReservationHandler(ctx context.Context, inDate str
 
 	exists, err := f.userService.CheckUser(ctx, username, password)
 	if err != nil {
+		diagErr("userService.CheckUser", err)
 		return "", err
 	}
 	if !exists {
@@ -105,9 +114,11 @@ func (f *FrontEndServiceImpl) ReservationHandler(ctx context.Context, inDate str
 	}
 	resevered_hotels, err := f.reservationService.MakeReservation(ctx, customerName, []string{hotelId}, inDate, outDate, roomNumber)
 	if err != nil {
+		diagErr("reservationService.MakeReservation", err)
 		return "", err
 	}
 	if len(resevered_hotels) == 0 {
+		diagErr("reservationService.MakeReservation", errors.New("no rooms left"))
 		return "Failed to make reservation", errors.New("Failed to make reservation")
 	}
 	return "Reservation successful", nil
