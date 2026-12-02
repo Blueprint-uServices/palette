@@ -10,10 +10,10 @@ import (
 func TestChildren(t *testing.T) {
 	b := NewCausalBaggage()
 	ctx := SetBaggage(context.Background(), b)
-	AddChildren(b, []float64{10, 30, 20}) // a concurrent state: 30
-	AddChildren(b, []float64{5})          // a sequential one: 5
-	if got := Children(ctx); got != 35 {
-		t.Fatalf("children %v, want 35", got)
+	AddChildren(b, 34) // a concurrent state's cost: its longest call and some stagger
+	AddChildren(b, 5)  // a one-call state's
+	if got := Children(ctx); got != 39 {
+		t.Fatalf("children %v, want 39", got)
 	}
 }
 

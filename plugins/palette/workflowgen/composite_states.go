@@ -150,9 +150,9 @@ type stateCall struct {
 type stateCompositeStateArgs struct {
 	stateArgs
 	WorkMech string // how a merged call spends its gap: the run's work mechanism
-	Static   bool   // add the state's children's model latency for gcm.Children; a remote call's is its
-	// reported model latency + a draw of the model's network for the hop (the fit's call latency is
-	// the caller's client span), added to the number only
+	Static   bool   // add the state's modelled cost to gcm.Children; its calls' inputs are their reported
+	// model latency + a draw of the model's network for the hop (the fit's call latency is the caller's
+	// client span), added to the number only, so the own part keeps none of the calls' window
 	Calls     []stateCall
 	Choice    *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
 	WallClock   bool
@@ -195,8 +195,8 @@ func (f *stateCompositeArgs) TargetExpr(name string) string {
 	return "sample_work + exec"
 }
 
-// ChildrenExpr: what static mode takes off the model's latency for the API's own part, its
-// children's reported model latencies. A "normal" model's sample is the API's own work only, so nothing.
+// ChildrenExpr: what static mode takes off the model's latency for the API's own part, the modelled
+// cost of its states' calls. A "normal" model's sample is the API's own work only, so nothing.
 func (f *stateCompositeArgs) ChildrenExpr(name string) string {
 	if f.ApiInfos[name].Model == "normal" {
 		return "0.0"
@@ -454,9 +454,12 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
 	{{end -}}
 	{{if .Static -}}
-	gcm.AddChildren(baggage, latency)
-	{{end -}}
+	state_cost := handler.cost_{{.Name}}.Rand(ctx)
+	baggage.Set("{{.ID}}__cost", state_cost)
+	gcm.AddChildren(baggage, state_cost)
+	{{- else -}}
 	baggage.Set("{{.ID}}__cost", handler.cost_{{.Name}}.Rand(ctx))
+	{{- end}}
 	{{- end}}
 	{{- if .Choice}}
 	chain := gcm.ChainFrom(ctx)

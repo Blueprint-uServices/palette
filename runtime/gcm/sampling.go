@@ -209,14 +209,11 @@ func (q *ChainQuantiles) Rand(ctx context.Context) float64 {
 // childrenKey sums, over an API call's states, the latency its children took in the model.
 const childrenKey = "__children"
 
-// AddChildren adds a state's children's latency to the API call's: the model latency each child
-// reported (ReadDuration), its calls running concurrently, so the longest.
-func AddChildren(b *CausalBaggage, latency []float64) {
-	longest := 0.0
-	for _, l := range latency {
-		longest = max(longest, l)
-	}
-	b.Set(childrenKey, b.Get(childrenKey)+longest)
+// AddChildren adds a state's modelled cost to the API call's children: the whole window its calls
+// take in the model (for concurrent calls their stagger as well as the longest), so the own part
+// static mode sleeps keeps none of it while the real calls run that window themselves.
+func AddChildren(b *CausalBaggage, cost float64) {
+	b.Set(childrenKey, b.Get(childrenKey)+cost)
 }
 
 // Children is the model latency of the API call's children so far (AddChildren).
