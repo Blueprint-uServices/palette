@@ -67,8 +67,9 @@ type GCMServiceInfo struct {
 // longer a caller waited than its callee worked. Learned per callee API and
 // pooled over its callers
 type GCMNetworkOverheadInfo struct {
-	Name      string    `json:"name"`
-	Quantiles []float64 `json:"quantiles"`
+	Name          string    `json:"name"`
+	Quantiles     []float64 `json:"quantiles"`
+	SlowQuantiles []float64 `json:"slow_quantiles,omitempty"` // in slow requests (the request level read off the hops); Quantiles is then the rest
 }
 
 type GCMInfo struct {

@@ -77,6 +77,17 @@ func SampleOverhead(tables map[string][]float64, name string) float64 {
 	return sampleQuantiles(q)
 }
 
+// slowOverheadSuffix keys a callee's overhead in slow requests; codegen writes the same suffix.
+const slowOverheadSuffix = "__slow"
+
+// SampleOverheadIn is SampleOverhead from the callee's slow table in a slow request, where the fit has one.
+func SampleOverheadIn(ctx context.Context, tables map[string][]float64, name string) float64 {
+	if q, ok := tables[name+slowOverheadSuffix]; ok && len(q) >= 2 && SlowFrom(ctx) {
+		return sampleQuantiles(q)
+	}
+	return SampleOverhead(tables, name)
+}
+
 // ZeroNoise adds nothing - the causal equation's prediction is used as-is.
 type ZeroNoise struct{}
 

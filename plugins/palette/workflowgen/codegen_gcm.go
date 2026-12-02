@@ -44,6 +44,9 @@ type serviceGCMArgs struct {
 	Overheads         []topology.GCMNetworkOverheadInfo
 }
 
+// slowOverheadSuffix matches the runtime's (gcm.SampleOverheadIn): a callee's overhead in slow requests.
+const slowOverheadSuffix = "__slow"
+
 func (s *serviceGCMArgs) OverheadTable() string {
 	entries := make([]topology.GCMNetworkOverheadInfo, 0, len(s.Overheads))
 	for _, o := range s.Overheads {
@@ -58,15 +61,21 @@ func (s *serviceGCMArgs) OverheadTable() string {
 
 	var b strings.Builder
 	b.WriteString("map[string][]float64{\n")
-	for _, o := range entries {
-		fmt.Fprintf(&b, "\t%q: {", o.Name)
-		for i, q := range o.Quantiles {
+	table := func(name string, quantiles []float64) {
+		fmt.Fprintf(&b, "\t%q: {", name)
+		for i, q := range quantiles {
 			if i > 0 {
 				b.WriteString(", ")
 			}
 			fmt.Fprintf(&b, "%v", q)
 		}
 		b.WriteString("},\n")
+	}
+	for _, o := range entries {
+		table(o.Name, o.Quantiles)
+		if len(o.SlowQuantiles) >= 2 {
+			table(o.Name+slowOverheadSuffix, o.SlowQuantiles) // read by gcm.SampleOverheadIn in a slow request
+		}
 	}
 	b.WriteString("}")
 	return b.String()

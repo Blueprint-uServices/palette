@@ -418,11 +418,11 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 			return err
 		}
 		{{if $.WallClock -}}
-		latency[{{$i}}] = float64(time.Since(start).Nanoseconds()) / 1e3{{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = float64(time.Since(start).Nanoseconds()) / 1e3{{if $c.InjectOverhead}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 		{{- else if and $c.IsLocal $c.OriginIface -}}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3 - gap) + gap
 		{{- else -}}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and (or $.Static $.AddOverhead) (not $c.IsLocal))}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and (or $.Static $.AddOverhead) (not $c.IsLocal))}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 		{{- end}}
 		return nil
 	}

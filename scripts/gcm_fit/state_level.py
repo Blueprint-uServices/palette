@@ -112,7 +112,8 @@ def fit_state_level(args):
   # the request level's terms live in chain_terms
   chain_execs, request_level = args.chain_execs, args.chain_execs and args.request_level
   context = chain_context(df) if chain_execs else {}
-  slow, held_out, slow_share = request_levels(df, context) if request_level else ({}, {}, 0.0)
+  hops = overhead_rows if args.request_level_hops else None
+  slow, held_out, slow_share = request_levels(df, context, hops) if request_level else ({}, {}, 0.0)
   by_service = {}
   for api, rows in df.groupby("api"):
     if api not in graphs:
@@ -130,7 +131,17 @@ def fit_state_level(args):
     by_service.setdefault(graphs[api]["service"], []).append(entry)
 
   observations = ((col[:-len("_overhead")], rows.value.to_numpy()) for col, rows in overhead_rows.groupby("column"))
-  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points)}
+  overheads = fit_overheads(observations, args.quantile_points)
+  if hops is not None and slow_share:
+    # a request's hops wait together: each callee's overhead in fast requests, and apart in slow ones
+    slow_trace = {trace: level for (trace, _), level in slow.items()}
+    for entry in overheads:
+      rows = overhead_rows[overhead_rows.column == entry["name"] + "_overhead"]
+      in_slow = rows.trace.map(slow_trace).fillna(0).to_numpy() > 0.5
+      if in_slow.any() and (~in_slow).any():
+        entry["quantiles"] = quantiles(rows.value[~in_slow], args.quantile_points)
+        entry["slow_quantiles"] = quantiles(rows.value[in_slow], args.quantile_points)
+  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": overheads}
   if slow_share:
     out["slow_share"] = slow_share
   with open(args.states_out, "w") as f:

@@ -31,15 +31,22 @@ def without_own(marks):
   others = total["size"].to_numpy() - 1
   return pd.Series(np.where(others > 0, (total["sum"].to_numpy() - marks.to_numpy()) / np.maximum(others, 1), np.nan), index=marks.index)
 
-def request_levels(rows, context):
+def request_levels(rows, context, overheads=None):
   """(slow, held_out, share of requests slow): 0/1 per invocation (trace, span);
-  held_out leaves out the invocation's own value. Empty when no groups agree."""
+  held_out leaves out the invocation's own value. Empty when no groups agree.
+  overheads (the *_overhead rows) adds each (callee, caller) hop's wait as a group."""
   start = rows[(rows.state == "start") & (rows.column == "__local_exec")].set_index(["trace", "span"])
   local = start.value
   group = start.api + " < " + pd.Series([context.get(k, ("", ""))[0] for k in start.index], index=start.index)
+  signals = list(local.groupby(group))
+  if overheads is not None:
+    for (column, caller), hops in overheads.groupby(["column", "api"]):
+      # keyed apart from the caller's own invocation, which has a row per callee
+      index = pd.MultiIndex.from_arrays([hops.trace, hops.span + "|" + column], names=["trace", "span"])
+      signals.append((f"{column} < {caller}", pd.Series(hops.value.clip(lower=0).to_numpy(), index=index)))
 
   marks = {}
-  for g, values in local.groupby(group):
+  for g, values in signals:
     if len(values) >= MIN_GROUP:
       upper = two_modes(values.to_numpy())
       if upper is not None:
@@ -65,6 +72,7 @@ def request_levels(rows, context):
   slow = pd.Series(traces.map(slow_trace), index=local.index).dropna().astype(float)
   held = pd.Series(traces.map(slow_trace), index=local.index).astype(float)
   own = without_own(all_marks)
+  own = own[own.index.isin(local.index)]  # a hop's mark is no invocation of its own
   held.loc[own.index] = np.where(own.notna(), (own > 0.5).astype(float), np.nan)
-  print(f"request level: {len(marks)} (API, caller) groups agree; {slow_trace.mean():.3f} of {len(slow_trace)} requests slow")
+  print(f"request level: {len(marks)} groups agree ({', '.join(sorted(marks))}); {slow_trace.mean():.3f} of {len(slow_trace)} requests slow")
   return slow.to_dict(), held.dropna().to_dict(), float(slow_trace.mean())

@@ -90,20 +90,26 @@ func Recalibrator(spec wiring.WiringSpec, name string, cfg RecalibratorConfig) s
 	return name
 }
 
-// ModelNetwork is the model's mean network per callee (µs): the mean of what gcm.SampleOverhead
-// draws, which interpolates between the quantiles, so their trapezoidal mean.
-func ModelNetwork(overheads []topology.GCMNetworkOverheadInfo) map[string]float64 {
-	net := map[string]float64{}
-	for _, o := range overheads {
-		q := o.Quantiles
-		if len(q) < 2 {
-			continue
-		}
+// ModelNetwork is the model's mean network per callee (µs): the mean of what gcm.SampleOverheadIn
+// draws, which interpolates between the quantiles, so their trapezoidal mean; with a slow table,
+// mixed by the share of slow requests.
+func ModelNetwork(overheads []topology.GCMNetworkOverheadInfo, slowShare float64) map[string]float64 {
+	mean := func(q []float64) float64 {
 		sum := 0.0
 		for i := 1; i < len(q); i++ {
 			sum += (q[i-1] + q[i]) / 2
 		}
-		net[o.Name] = sum / float64(len(q)-1)
+		return sum / float64(len(q)-1)
+	}
+	net := map[string]float64{}
+	for _, o := range overheads {
+		if len(o.Quantiles) < 2 {
+			continue
+		}
+		net[o.Name] = mean(o.Quantiles)
+		if len(o.SlowQuantiles) >= 2 && slowShare > 0 {
+			net[o.Name] = (1-slowShare)*net[o.Name] + slowShare*mean(o.SlowQuantiles)
+		}
 	}
 	return net
 }

@@ -15,6 +15,7 @@ def parse_args():
   parser.add_argument('--chain_transitions', action=argparse.BooleanOptionalAction, default=True, help="Fit transitions conditioned on the call chain")
   parser.add_argument('--chain_execs', action=argparse.BooleanOptionalAction, default=True, help="Fit local execs conditioned on the caller and grandparent")
   parser.add_argument('--request_level', action=argparse.BooleanOptionalAction, default=True, help="Fit the request level")
+  parser.add_argument('--request_level_hops', action=argparse.BooleanOptionalAction, default=False, help="The request level also reads each hop's wait (*_overhead), and the overheads are fit per level")
 
   return parser.parse_args()
 

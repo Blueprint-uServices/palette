@@ -43,6 +43,6 @@ func makeRecalibrateSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 	cfg := palette.RecalibratorConfig{Entry: *entry_service_ptr, Targets: targets,
 		Tput: *recal_tput_ptr, Duration: *recal_duration_ptr, Rounds: *recal_rounds_ptr, Alpha: *recal_alpha_ptr,
-		Limit: 10000, Settle: 10, Network: palette.ModelNetwork(stateInfo.Overheads)}
+		Limit: 10000, Settle: 10, Network: palette.ModelNetwork(stateInfo.Overheads, stateInfo.SlowShare)}
 	return append(services, palette.Recalibrator(spec, "recalibrator", cfg)), nil
 }
