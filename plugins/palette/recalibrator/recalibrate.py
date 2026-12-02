@@ -10,7 +10,7 @@ model_us) is the Monte Carlo latency of that call, and its own part (own_part_us
 children's. Each call does own part + param(own part) of work. Per call:
   took      its observed latency (the span carrying the palette.work event)
   own time  took - its children's spans as it saw them (per concurrent group the longest)
-  hop in    its caller's view of it - took - the model's mean network for that hop (config.json's
+  hop in    its caller's view of it - took - the model's median network for that hop (config.json's
             network; the caller's model input adds a network draw to the reported model latency):
             the real hop's excess over the model's. The caller sees the call as one input, the callee
             plus its hop, so the excess is the call's, and only the callee's work can make up for it
@@ -82,7 +82,7 @@ def concurrent(ks: list[str], views: dict) -> list[list[str]]:
     return groups
 
 
-CONFIG = Path(__file__).parent / "config.json"  # the recalibrator's: the model's mean network per callee
+CONFIG = Path(__file__).parent / "config.json"  # the recalibrator's: the model's median network per callee
 NETWORK = (json.loads(CONFIG.read_text()).get("network") or {}) if CONFIG.exists() else {}
 
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
@@ -31,7 +32,7 @@ type RecalibratorConfig struct {
 	Settle   int                `json:"settle"`
 	Windows  string             `json:"windows"` // shared (one window, targets in equal shares) or per_target (one window each, at the full rate)
 	Sample   float64            `json:"sample"`  // share of requests traced; 0 or 1 traces every request
-	Network  map[string]float64 `json:"network"` // the model's mean network per callee (µs): the hop recalibrate.py expects
+	Network  map[string]float64 `json:"network"` // the model's median network per callee (µs): the hop recalibrate.py expects
 }
 
 // recalibrator generates, next to a static composite built with -record_work, the program that
@@ -90,28 +91,52 @@ func Recalibrator(spec wiring.WiringSpec, name string, cfg RecalibratorConfig) s
 	return name
 }
 
-// ModelNetwork is the model's mean network per callee (µs): the mean of what gcm.SampleOverheadIn
-// draws, which interpolates between the quantiles, so their trapezoidal mean; with a slow table,
-// mixed by the share of slow requests.
+// ModelNetwork is the model's median network per callee (µs): the median of what gcm.SampleOverheadIn
+// draws, over its fast and slow tables by the share of slow requests. recalibrate.py takes it off each hop
+// before the median own diff, and a mean there would count the network's long tail against every call.
 func ModelNetwork(overheads []topology.GCMNetworkOverheadInfo, slowShare float64) map[string]float64 {
-	mean := func(q []float64) float64 {
-		sum := 0.0
-		for i := 1; i < len(q); i++ {
-			sum += (q[i-1] + q[i]) / 2
-		}
-		return sum / float64(len(q)-1)
-	}
 	net := map[string]float64{}
 	for _, o := range overheads {
 		if len(o.Quantiles) < 2 {
 			continue
 		}
-		net[o.Name] = mean(o.Quantiles)
-		if len(o.SlowQuantiles) >= 2 && slowShare > 0 {
-			net[o.Name] = (1-slowShare)*net[o.Name] + slowShare*mean(o.SlowQuantiles)
+		share := slowShare
+		if len(o.SlowQuantiles) < 2 {
+			share = 0
 		}
+		cdf := func(x float64) float64 {
+			return (1-share)*tableCDF(o.Quantiles, x) + share*tableCDF(o.SlowQuantiles, x)
+		}
+		lo, hi := o.Quantiles[0], o.Quantiles[len(o.Quantiles)-1]
+		if share > 0 {
+			lo, hi = min(lo, o.SlowQuantiles[0]), max(hi, o.SlowQuantiles[len(o.SlowQuantiles)-1])
+		}
+		for range 60 {
+			if mid := (lo + hi) / 2; cdf(mid) < 0.5 {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		net[o.Name] = (lo + hi) / 2
 	}
 	return net
+}
+
+// tableCDF is P(draw <= x) for gcm's sampleQuantiles: a uniform position along the table, linear in between.
+func tableCDF(q []float64, x float64) float64 {
+	if len(q) < 2 || x <= q[0] {
+		return 0
+	}
+	if x >= q[len(q)-1] {
+		return 1
+	}
+	i := sort.SearchFloat64s(q, x) // q[i-1] < x <= q[i]
+	frac := 0.0
+	if q[i] > q[i-1] {
+		frac = (x - q[i-1]) / (q[i] - q[i-1])
+	}
+	return (float64(i-1) + frac) / float64(len(q)-1)
 }
 
 // EntryAPIs are the APIs of the topology's service that generates as entryService: the workload's targets.
