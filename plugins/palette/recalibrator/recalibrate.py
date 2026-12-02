@@ -24,7 +24,11 @@ param(p) -= alpha * median[own diff | p]. The median, not the mean: the harness'
 with a long tail, and correcting its mean would move every call to pay for the few that wait. A parent's
 own diff leaves its children's out, so each API corrects only its own. An API whose mean own diff
 changed sign since the last round overshot: its alpha halves (kept in the params with that diff).
-No param takes an own part below 0.
+No param takes an own part below 0. With --stat quantile the step at the point of quantile level k is
+instead Q_k(own time + hop) - Q_k(own part + network draw): the composite's k-th quantile of what the API
+and its incoming hop did against the model's, its network drawn from the fit's tables (config.json's
+overheads and slow_share) as the composite draws it, so the param reshapes the distribution rather
+than shifting it.
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
 (|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
 (|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
@@ -83,7 +87,10 @@ def concurrent(ks: list[str], views: dict) -> list[list[str]]:
 
 
 CONFIG = Path(__file__).parent / "config.json"  # the recalibrator's: the model's median network per callee
-NETWORK = (json.loads(CONFIG.read_text()).get("network") or {}) if CONFIG.exists() else {}
+_config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+NETWORK = _config.get("network") or {}
+OVERHEADS = {o["name"]: o for o in _config.get("overheads") or []}  # the fit's network tables per callee
+SLOW_SHARE = _config.get("slow_share") or 0.0
 
 
 def incomplete(trace: dict) -> bool:
@@ -145,6 +152,26 @@ def median_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
     return scm.causal_mechanism("own_diff").prediction_model.predict(at[:, None]).ravel()
 
 
+def network_draws(api: str, n: int, rng: np.random.Generator) -> np.ndarray:
+    """The model's network for n calls of api as the composite draws it: the slow table in a slow request, else the
+    other, each a position along the table, linear in between; 0 without a table (no incoming hop)."""
+    o = OVERHEADS.get(api)
+    if not o or len(o["quantiles"]) < 2:
+        return np.zeros(n)
+    fast, slow = np.asarray(o["quantiles"]), np.asarray(o.get("slow_quantiles") or o["quantiles"])
+    u, in_slow = rng.random(n), rng.random(n) < SLOW_SHARE
+    pick = lambda q: np.interp(u * (len(q) - 1), np.arange(len(q)), q)
+    return np.where(in_slow, pick(slow), pick(fast))
+
+
+def quantile_diff(g: pd.DataFrame, api: str, levels: np.ndarray) -> np.ndarray:
+    """Q_k(own time + hop) - Q_k(own part + network draw) at the points' quantile levels; the ends read at 2% and 98%."""
+    k = np.clip(levels, 0.02, 0.98)
+    achieved = g["own_part"] + g["own_diff"] + NETWORK.get(api, 0.0)  # own diff took the network's median off the hop
+    model = g["own_part"].to_numpy() + network_draws(api, len(g), np.random.default_rng(0))
+    return np.quantile(achieved, k) - np.quantile(model, k)
+
+
 def param_at(p: dict | None, x: np.ndarray) -> np.ndarray:
     """gcm.Param.At: linear between points, flat past either end; no param: 0."""
     if not p or not p["points"]:
@@ -168,7 +195,8 @@ def nudge(args) -> int:
     gcm.config.disable_progress_bars()
     params, books = {}, {}
     for api, g in frame.groupby("api"):
-        points = np.unique(np.quantile(g["own_part"], np.linspace(0, 1, POINTS)))
+        points, first = np.unique(np.quantile(g["own_part"], np.linspace(0, 1, POINTS)), return_index=True)
+        levels = np.linspace(0, 1, POINTS)[first]
         adjust = param_at(current.get(api), points)
         diff = float(g["own_diff"].median())
         last_diff = (current.get(api) or {}).get("last_diff")
@@ -176,7 +204,8 @@ def nudge(args) -> int:
         if last_diff is not None and np.sign(diff) != np.sign(last_diff):
             alpha /= 2
         if len(g) >= MIN_CALLS:  # too few calls to fit: the param stays as it is
-            adjust = np.maximum(adjust - alpha * median_diff(g, points), -points)
+            step = quantile_diff(g, api, levels) if args.stat == "quantile" else median_diff(g, points)
+            adjust = np.maximum(adjust - alpha * step, -points)
         params[api] = {"points": points.round(1).tolist(), "adjust": adjust.round(1).tolist(),
                        "alpha": alpha, "last_diff": round(diff, 1)}
         books[api] = {"depth": int(g["depth"].max()), "calls": len(g), "own_part": g["own_part"].mean(),
@@ -227,6 +256,8 @@ def main() -> int:
     n.add_argument("--out", type=Path, required=True)
     n.add_argument("--books", type=Path, required=True)
     n.add_argument("--alpha", type=float, default=0.5)
+    n.add_argument("--stat", choices=("median", "quantile"), default="median",
+                   help="median: median[own diff | own part]; quantile: the composite's quantiles against the model's")
     s = sub.add_parser("stop")
     s.add_argument("--noise", type=Path, nargs=2, required=True)
     s.add_argument("--rounds", type=Path, nargs=2, required=True)

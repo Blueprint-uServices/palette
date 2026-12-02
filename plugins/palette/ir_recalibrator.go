@@ -33,6 +33,9 @@ type RecalibratorConfig struct {
 	Windows  string             `json:"windows"` // shared (one window, targets in equal shares) or per_target (one window each, at the full rate)
 	Sample   float64            `json:"sample"`  // share of requests traced; 0 or 1 traces every request
 	Network  map[string]float64 `json:"network"` // the model's median network per callee (µs): the hop recalibrate.py expects
+	// the fit's network tables and slow share, as the composite samples them: recalibrate.py --stat quantile draws from them
+	Overheads []topology.GCMNetworkOverheadInfo `json:"overheads"`
+	SlowShare float64                           `json:"slow_share"`
 }
 
 // recalibrator generates, next to a static composite built with -record_work, the program that

@@ -53,6 +53,7 @@ type config struct {
 	Sample   float64  `json:"sample"`   // share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request
 	Workload string   `json:"workload_cmd"`
 	Warmup   string   `json:"warmup"` // load run before each window, untraced in effect; empty: none
+	Stat     string   `json:"stat"`   // the nudge's statistic: median (default) or quantile (recalibrate.py --stat)
 }
 
 var root, dockerDir, outDir, python string
@@ -81,6 +82,7 @@ func main() {
 	flag.Float64Var(&cfg.Sample, "sample", cfg.Sample, "share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request")
 	flag.StringVar(&cfg.Windows, "windows", cfg.Windows, "shared: one window per round, the targets in equal shares; per_target: one window per target at the full rate")
 	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
+	flag.StringVar(&cfg.Stat, "stat", cfg.Stat, "the nudge's statistic: median or quantile (recalibrate.py --stat); empty: median")
 	flag.StringVar(&cfg.Warmup, "warmup", cfg.Warmup, "load run after each restart before the round's window (e.g. 30s); empty: none")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
 	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
@@ -214,6 +216,9 @@ func main() {
 		next := filepath.Join(outDir, "params_"+nextLabel(labels, i)+".json")
 		nudge := []string{script, "nudge", dir, "--out", next, "--books", filepath.Join(outDir, "books_"+label+".json"),
 			"--alpha", strconv.FormatFloat(cfg.Alpha, 'g', -1, 64)}
+		if cfg.Stat != "" {
+			nudge = append(nudge, "--stat", cfg.Stat)
+		}
 		if fileExists(params) {
 			nudge = append(nudge, "--current", params)
 		}
