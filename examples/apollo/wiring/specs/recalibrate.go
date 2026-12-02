@@ -36,6 +36,9 @@ func makeRecalibrateSpec(spec wiring.WiringSpec) ([]string, error) {
 	if err != nil {
 		return services, err
 	}
+	if !*composite_level_ptr {
+		stateInfo.SlowShare = 0 // as the composite it recalibrates
+	}
 	const entryService = "servicea"
 	cfg := palette.RecalibratorConfig{Entry: entryService, Targets: palette.EntryAPIs(topo, entryService),
 		Tput: *recal_tput_ptr, Duration: *recal_duration_ptr, Rounds: *recal_rounds_ptr, Alpha: *recal_alpha_ptr,

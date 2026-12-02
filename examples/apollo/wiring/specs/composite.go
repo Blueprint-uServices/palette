@@ -24,6 +24,7 @@ var chain_execs_ptr = flag.Bool("chain_execs", true, "Sample local exec from the
 var trace_intervention_ptr = flag.Bool("trace_intervention", false, "Calls downscaling made local record their original client and server spans and spend the network overhead")
 var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Calls local in the original system record their server span")
 var correction_ptr = flag.String("correction", "live", "live: each API spends its model's latency - the time elapsed before its work, and reports it to its caller; static: it does its own part of its model latency (its children's reported model latencies as inputs) plus its recalibration param, read at startup from /palette_calibration.json (calibrate_loop.py), nothing measured at runtime")
+var composite_level_ptr = flag.Bool("composite_level", true, "Draw the fitted request level in the composite; false keeps every request at the base level (static mode, whose network is the real one)")
 var record_work_ptr = flag.Bool("record_work", false, "Each API call adds a palette.work span event with its target, exec and work, each modelled call gap a palette.call event")
 var call_latency_ptr = flag.String("call_latency", "overhead", "a call's cost input: reported (the callee's model latency), wall (its measured wall time) or overhead (reported + a draw of the learned overhead); wall is live correction only, and static correction always adds the overhead")
 var workload_service_composite = flag.String("workload_service", "", "Service to drive the workload against. Defaults to the topology's entry service, which keeps working after interventions rename services.")
@@ -69,6 +70,9 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		stateInfo, perr := topology.ParseGCMStateInfo(*state_info_file_ptr)
 		if perr != nil {
 			return services, perr
+		}
+		if !*composite_level_ptr {
+			stateInfo.SlowShare = 0
 		}
 		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr, *trace_intervention_ptr, *trace_local_calls_ptr, *correction_ptr, *record_work_ptr, *call_latency_ptr)
 	default:
