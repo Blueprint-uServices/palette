@@ -14,7 +14,7 @@
 // recalibrate.py stop says converged or -rounds. A round copies its params into every service
 // container (/palette_calibration.json, read by gcm.LoadParam at startup), restarts them, runs the
 // workload, collects the traces from Jaeger and nudges (recalibrate.py nudge). The params of the
-// last round run are written to <out>/calibration.json.
+// round that came closest to the model (smallest largest |mean own diff|) are written to <out>/calibration.json.
 package main
 
 import (
@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -221,13 +222,43 @@ func main() {
 		}
 	}
 	recordTiming("recalibration", variant+"/total", recalStart, map[string]any{"rounds": rounds, "last_round": last, "converged": converged})
-	final := filepath.Join(outDir, "params_"+last+".json")
-	if !fileExists(final) {
-		log.Printf("no params were run (rounds %d): no calibration written", cfg.Rounds)
+	best, score := bestRound(labels)
+	final := filepath.Join(outDir, "params_"+best+".json")
+	if !fileExists(final) { // the best round ran without params (1a or 1b): no correction
+		must(os.WriteFile(filepath.Join(outDir, "calibration.json"), []byte(`{"apis": {}}`+"\n"), 0644))
+		log.Printf("calibration: none (round %s, without params, came closest: max |own diff| %.0f µs)", best, score)
 		return
 	}
 	must(copyFile(final, filepath.Join(outDir, "calibration.json")))
-	log.Printf("calibration: %s (the params of round %s)", filepath.Join(outDir, "calibration.json"), last)
+	log.Printf("calibration: %s (the params of round %s, the closest: max |own diff| %.0f µs; last round %s)",
+		filepath.Join(outDir, "calibration.json"), best, score, last)
+}
+
+// bestRound is the round whose books came closest to the model: the smallest largest |mean own diff| over its APIs.
+func bestRound(labels []string) (string, float64) {
+	best, bestScore := "", math.Inf(1)
+	for _, label := range labels {
+		data, err := os.ReadFile(filepath.Join(outDir, "books_"+label+".json"))
+		if err != nil {
+			continue
+		}
+		var books struct {
+			APIs map[string]struct {
+				OwnDiff float64 `json:"own_diff"`
+			} `json:"apis"`
+		}
+		if json.Unmarshal(data, &books) != nil {
+			continue
+		}
+		score := 0.0
+		for _, b := range books.APIs {
+			score = math.Max(score, math.Abs(b.OwnDiff))
+		}
+		if score < bestScore {
+			best, bestScore = label, score
+		}
+	}
+	return best, bestScore
 }
 
 // nextLabel is the round the params nudged from round i are for: rounds 1a and 1b both feed round 2.

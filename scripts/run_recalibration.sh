@@ -8,7 +8,7 @@
 #          already in examples/uber/wiring), PYTHON (default python; needs dowhy, for the fit and the books)
 #
 # Per variant, <out dir>/<variant>/ holds round_<k>/ (traces), books_<k>.json, params_<k>.json and
-# calibration.json (the params of the last round run), plus loop.pdf/png when palette_results is next
+# calibration.json (the params of the round that came closest), plus loop.pdf/png when palette_results is next
 # to palette. Setup as in run_exps.sh (go, docker without sudo, protoc, Python env with dowhy).
 out=${1:?usage: ACTUAL=<dir> $0 <out dir> [composite] [downscaled]}; shift
 variants=${*:-composite downscaled}

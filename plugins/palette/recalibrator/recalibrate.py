@@ -18,12 +18,17 @@ A trace with a missing span (its export dropped it) is left out, as the topology
   own diff  own time - (own part - hop in): what the harness adds to (or takes from) the API, its
             incoming hop's excess included. Its own server span then runs short of its own part by
             the hop excess (own vs part, reported), so the call lands on the caller's model input
-nudge: per API, E[own diff | own part] is an SCM own part -> own diff fitted with gcm.fit; the param
-moves against it at POINTS quantiles of the own part, param(p) -= alpha * E[own diff | p]. A parent's
-own diff leaves its children's out, so each API corrects only its own.
+nudge: per API, median[own diff | own part] is an SCM own part -> own diff fitted with gcm.fit (a
+quantile regressor at 0.5); the param moves against it at POINTS quantiles of the own part,
+param(p) -= alpha * median[own diff | p]. The median, not the mean: the harness's excess is mostly ~0
+with a long tail, and correcting its mean would move every call to pay for the few that wait. A parent's
+own diff leaves its children's out, so each API corrects only its own. An API whose mean own diff
+changed sign since the last round overshot: its alpha halves (kept in the params with that diff).
+No param takes an own part below 0.
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
 (|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
 (|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
+Own diffs are medians throughout (books, bins, the overshoot test).
 Exit 0: converged, 1: not yet.
 """
 
@@ -38,6 +43,8 @@ import numpy as np
 import pandas as pd
 from dowhy import gcm
 from scipy import stats
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import QuantileRegressor
 
 POINTS = 10
 MIN_CALLS = 10  # fewer calls of an API in a round: its param is not nudged
@@ -127,11 +134,12 @@ def records(d: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def expected_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
-    """E[own diff | own part] at the given own parts, from an SCM own part -> own diff (gcm.fit)."""
+def median_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
+    """median[own diff | own part] at the given own parts, from an SCM own part -> own diff (gcm.fit)."""
     scm = gcm.StructuralCausalModel(nx.DiGraph([("own_part", "own_diff")]))
     scm.set_causal_mechanism("own_part", gcm.EmpiricalDistribution())
-    reg = gcm.ml.create_hist_gradient_boost_regressor() if len(g) >= 200 else gcm.ml.create_linear_regressor()
+    reg = gcm.ml.SklearnRegressionModel(HistGradientBoostingRegressor(loss="quantile", quantile=0.5) if len(g) >= 200
+                                        else QuantileRegressor(quantile=0.5, alpha=0, solver="highs"))
     scm.set_causal_mechanism("own_diff", gcm.AdditiveNoiseModel(reg))
     gcm.fit(scm, g[["own_part", "own_diff"]])
     return scm.causal_mechanism("own_diff").prediction_model.predict(at[:, None]).ravel()
@@ -144,11 +152,11 @@ def param_at(p: dict | None, x: np.ndarray) -> np.ndarray:
     return np.interp(x, p["points"], p["adjust"])
 
 
-def binned_diff(g: pd.DataFrame) -> float:
-    """The largest |mean own diff| over the own part's quantile bins (bins of >= 30 calls)."""
-    m = g.groupby(pd.qcut(g["own_part"], POINTS, duplicates="drop"), observed=True)["own_diff"].agg(["mean", "size"])
+def binned_diff(g: pd.DataFrame) -> float | None:
+    """The largest |median own diff| over the own part's quantile bins (bins of >= 30 calls)."""
+    m = g.groupby(pd.qcut(g["own_part"], POINTS, duplicates="drop"), observed=True)["own_diff"].agg(["median", "size"])
     m = m[m["size"] >= 30]
-    return float(m["mean"].abs().max()) if len(m) else float("nan")
+    return float(m["median"].abs().max()) if len(m) else None
 
 
 def nudge(args) -> int:
@@ -162,12 +170,18 @@ def nudge(args) -> int:
     for api, g in frame.groupby("api"):
         points = np.unique(np.quantile(g["own_part"], np.linspace(0, 1, POINTS)))
         adjust = param_at(current.get(api), points)
+        diff = float(g["own_diff"].median())
+        last_diff = (current.get(api) or {}).get("last_diff")
+        alpha = (current.get(api) or {}).get("alpha", args.alpha)
+        if last_diff is not None and np.sign(diff) != np.sign(last_diff):
+            alpha /= 2
         if len(g) >= MIN_CALLS:  # too few calls to fit: the param stays as it is
-            adjust = adjust - args.alpha * expected_diff(g, points)
-        params[api] = {"points": points.round(1).tolist(), "adjust": adjust.round(1).tolist()}
+            adjust = np.maximum(adjust - alpha * median_diff(g, points), -points)
+        params[api] = {"points": points.round(1).tolist(), "adjust": adjust.round(1).tolist(),
+                       "alpha": alpha, "last_diff": round(diff, 1)}
         books[api] = {"depth": int(g["depth"].max()), "calls": len(g), "own_part": g["own_part"].mean(),
                       "own": g["own"].mean(), "hop_in": g["hop_in"].mean(), "own_vs_part": (g["own"] - g["own_part"]).mean(),
-                      "own_diff": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
+                      "own_diff": g["own_diff"].median(), "own_diff_mean": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
                       "floored": float((g["request"] <= 0).mean()), "took": g["took"].mean(), "model": g["model"].mean()}
     args.out.write_text(json.dumps({"apis": params}, indent=1))
     args.books.write_text(json.dumps({"apis": books}, indent=1))
@@ -195,7 +209,7 @@ def stop(args) -> int:
         print(f"{r:45s} KS(took, model) {prev.get(r, float('nan')):.3f} -> {last[r]:.3f}  (band {root_band.get(r, 0.02):.3f})")
     roots_ok = all(abs(last[r] - prev.get(r, np.inf)) <= root_band.get(r, 0.02) for r in last)
     books = json.loads(args.books.read_text())["apis"]
-    open_apis = [a for a, b in books.items() if b["floored"] < 0.9 and not np.isnan(b["max_bin_diff"])
+    open_apis = [a for a, b in books.items() if b["floored"] < 0.9 and b["max_bin_diff"] is not None
                  and b["max_bin_diff"] > api_band.get(a, 30.0)]
     for a in open_apis:
         print(f"  open: {a} max |own diff| per bin {books[a]['max_bin_diff']:.0f} µs (band {api_band.get(a, 30.0):.0f})")
