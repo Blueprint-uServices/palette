@@ -155,6 +155,7 @@ type stateCompositeStateArgs struct {
 	// client span), added to the number only, so the own part keeps none of the calls' window
 	Calls     []stateCall
 	Choice    *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	API       string      // the API the state belongs to: static mode keys the state's window mapping by it
 	WallClock   bool
 	AddOverhead bool
 }
@@ -214,6 +215,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Receiver = f.Name
 		args.Name = funcs[state.ID]
 		args.ID = state.ID
+		args.API = apiName
 		args.ResultSize = info.ResultSize
 		args.WorkMech = f.WorkloadMechanism
 		args.Static = f.Recalibrated
@@ -354,7 +356,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- if $fsm.Recalibrated}}
 	model_latency := handler.work_{{$f.Name}}.Rand(ctx) // exec unset: the model's latency, its children's reported model latencies as inputs
 	own_part := model_latency - {{$fsm.ChildrenExpr $f.Name}}
-	sample_work := own_part + handler.param_{{$f.Name}}.At(own_part)
+	sample_work := own_part + handler.param_{{$f.Name}}.At(own_part) + gcm.WindowAdjust(ctx) // its calls' windows, as the model's
 	{{- else}}
 	exec := float64(time.Since(api_start).Nanoseconds()) / 1e3
 	baggage.Set("exec", exec)
@@ -397,6 +399,9 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	}
 	latency := make([]float64, {{$length}})
+	{{if .Static -}}
+	state_start := time.Now()
+	{{end -}}
 	{{range $i, $c := .Calls -}}
 	call_{{$i}} := func() error {
 		start := time.Now()
@@ -454,9 +459,11 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
 	{{end -}}
 	{{if .Static -}}
+	state_window := float64(time.Since(state_start).Nanoseconds()) / 1e3
 	state_cost := handler.cost_{{.Name}}.Rand(ctx)
 	baggage.Set("{{.ID}}__cost", state_cost)
 	gcm.AddChildren(baggage, state_cost)
+	gcm.CorrectWindow(ctx, baggage, "{{.API}}", "{{.ID}}", state_window, state_cost)
 	{{- else -}}
 	baggage.Set("{{.ID}}__cost", handler.cost_{{.Name}}.Rand(ctx))
 	{{- end}}

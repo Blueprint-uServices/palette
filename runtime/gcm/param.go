@@ -18,13 +18,28 @@ type Param struct {
 }
 
 var params struct {
-	once sync.Once
-	apis map[string]*Param
+	once    sync.Once
+	apis    map[string]*Param
+	windows map[string]*Window // by api|state
 }
 
 // LoadParam is an API's param from the calibration file, read once per process. No file or no
 // entry: 0 everywhere.
 func LoadParam(api string) *Param {
+	loadCalibration()
+	if p, ok := params.apis[api]; ok {
+		return p
+	}
+	return &Param{}
+}
+
+// loadWindow is a state's window mapping from the calibration file (api|state); nil without one.
+func loadWindow(key string) *Window {
+	loadCalibration()
+	return params.windows[key]
+}
+
+func loadCalibration() {
 	params.once.Do(func() {
 		path := os.Getenv("PALETTE_CALIBRATION")
 		if path == "" {
@@ -36,17 +51,14 @@ func LoadParam(api string) *Param {
 			return
 		}
 		var f struct {
-			APIs map[string]*Param `json:"apis"`
+			APIs    map[string]*Param  `json:"apis"`
+			Windows map[string]*Window `json:"windows"`
 		}
 		if err := json.Unmarshal(data, &f); err != nil {
 			log.Fatalf("calibration %s: %v", path, err)
 		}
-		params.apis = f.APIs
+		params.apis, params.windows = f.APIs, f.Windows
 	})
-	if p, ok := params.apis[api]; ok {
-		return p
-	}
-	return &Param{}
 }
 
 // At is the param for an own part of x.

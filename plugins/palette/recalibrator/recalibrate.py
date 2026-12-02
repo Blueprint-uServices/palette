@@ -29,6 +29,10 @@ instead Q_k(own time + hop) - Q_k(own part + network draw): the composite's k-th
 and its incoming hop did against the model's, its network drawn from the fit's tables (config.json's
 overheads and slow_share) as the composite draws it, so the param reshapes the distribution rather
 than shifting it.
+Windows: the nudge also learns, per state with enough calls, its calls' real window against the model's state cost at
+the same WINDOW_LEVELS quantile levels (the round's palette.window events), written next to the params; static mode
+then adds g(window) - window to the API's own work, so each state's calls count as the model's window at their
+level. The own diff leaves that change out.
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
 (|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
 (|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
@@ -51,6 +55,8 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import QuantileRegressor
 
 POINTS = 10
+WINDOW_LEVELS = 101  # a state's window mapping: the fit's base quantile levels
+MIN_WINDOWS = 100    # fewer windows of a state in a round: no mapping learned for it
 MIN_CALLS = 10  # fewer calls of an API in a round: its param is not nudged
 FIELDS = ("model_us", "own_part_us", "request_us", "got_us")
 
@@ -107,12 +113,14 @@ def records(d: Path) -> pd.DataFrame:
         for t in json.load(open(f)).get("data", []):
             if incomplete(t):
                 continue
-            calls = {}
+            calls, adjust = {}, collections.Counter()
             for s in t["spans"]:
                 for log in s.get("logs") or []:
                     kv = {x["key"]: x["value"] for x in log["fields"]}
                     if kv.get("event") == "palette.work" and "model_us" in kv:
                         calls[s["spanID"]] = (s, kv["api"], {k: float(kv[k]) for k in FIELDS})
+                    elif kv.get("event") == "palette.window":
+                        adjust[s["spanID"]] += float(kv["adjust_us"])
             by_id = {s["spanID"]: s for s in t["spans"]}
             parent, kids = {}, collections.defaultdict(list)
             for sid, (s, _, _) in calls.items():
@@ -135,10 +143,28 @@ def records(d: Path) -> pd.DataFrame:
                     a, b = caller_view(s, by_id, calls)
                     hop = b - a - took - NETWORK.get(api, 0.0)
                 own = took - children
+                part = e["own_part_us"] + adjust[sid]  # what it was asked to do: the window mapping's change included
                 rows.append({"api": api, "depth": depth(sid), "root": parent[sid] is None, "model": e["model_us"],
                              "own_part": e["own_part_us"], "request": e["request_us"], "took": took, "own": own,
-                             "hop_in": hop, "own_diff": own - e["own_part_us"] + hop})
+                             "hop_in": hop, "own_diff": own - part + hop})
     return pd.DataFrame(rows)
+
+
+def windows(d: Path) -> dict:
+    """Per state (api|state) with enough calls: its calls' real window and the model's state cost at the same
+    WINDOW_LEVELS quantile levels, the mapping static mode applies (gcm.Window)."""
+    seen = collections.defaultdict(list)
+    for f in sorted(d.glob("*.json")):
+        for t in json.load(open(f)).get("data", []):
+            for s in t["spans"]:
+                for log in s.get("logs") or []:
+                    kv = {x["key"]: x["value"] for x in log["fields"]}
+                    if kv.get("event") == "palette.window":
+                        seen[f"{kv['api']}|{kv['state']}"].append((float(kv["window_us"]), float(kv["cost_us"])))
+    levels = np.linspace(0, 1, WINDOW_LEVELS)
+    return {key: {"composite": np.quantile([w for w, _ in v], levels).round(1).tolist(),
+                  "model": np.quantile([c for _, c in v], levels).round(1).tolist()}
+            for key, v in seen.items() if len(v) >= MIN_WINDOWS}
 
 
 def median_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
@@ -212,7 +238,7 @@ def nudge(args) -> int:
                       "own": g["own"].mean(), "hop_in": g["hop_in"].mean(), "own_vs_part": (g["own"] - g["own_part"]).mean(),
                       "own_diff": g["own_diff"].median(), "own_diff_mean": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
                       "floored": float((g["request"] <= 0).mean()), "took": g["took"].mean(), "model": g["model"].mean()}
-    args.out.write_text(json.dumps({"apis": params}, indent=1))
+    args.out.write_text(json.dumps({"apis": params, "windows": windows(args.round)}, indent=1))
     args.books.write_text(json.dumps({"apis": books}, indent=1))
     t = pd.DataFrame(books).T.sort_values("depth")
     with pd.option_context("display.width", 250, "display.max_columns", 20, "display.float_format", "{:.0f}".format):
