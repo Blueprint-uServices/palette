@@ -1,12 +1,15 @@
 // Command recalibrator recalibrates the static composite it was generated with (wiring spec
 // "recalibrate", plugins/palette/ir_recalibrator.go). Run from the build output:
 //
-//	./recalibrator/recalibrator [-rounds 5] [-python python] [-workload_cmd CMD]
+//	./recalibrator/recalibrator [-rounds 5] [-python python] [-workload_cmd CMD] [-warmup 30s]
 //
 // -workload_cmd runs sh -c 'CMD "$@"' with the generator's arguments (-tput, -duration, one -<API> <share>
 // per target) instead of the generator, in the build root, with .local.env, PALETTE_BUILD and PALETTE_WLGEN
 // set. It returns once every request has completed, exits 0 if the load was generated, and leaves the
 // containers alone.
+//
+// -warmup runs the same load for that long after each restart, before Jaeger is restarted and the round's
+// window starts, so a round measures warm services.
 //
 // It deploys the composite (docker/), then runs rounds: 1a and 1b with no params (1b also gives the
 // noise band), then rounds 2, 3, ... each with the params nudged from the round before (-from resumes
@@ -14,7 +17,7 @@
 // recalibrate.py stop says converged or -rounds. A round copies its params into every service
 // container (/palette_calibration.json, read by gcm.LoadParam at startup), restarts them, runs the
 // workload, collects the traces from Jaeger and nudges (recalibrate.py nudge). The params of the
-// round that came closest to the model (smallest largest |mean own diff|) are written to <out>/calibration.json.
+// round that came closest to the model (smallest largest |median own diff|) are written to <out>/calibration.json.
 package main
 
 import (
@@ -49,6 +52,7 @@ type config struct {
 	Windows  string   `json:"windows"`  // shared: one window, the targets in equal shares; per_target: one window per target at the full rate
 	Sample   float64  `json:"sample"`   // share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request
 	Workload string   `json:"workload_cmd"`
+	Warmup   string   `json:"warmup"` // load run before each window, untraced in effect; empty: none
 }
 
 var root, dockerDir, outDir, python string
@@ -77,6 +81,7 @@ func main() {
 	flag.Float64Var(&cfg.Sample, "sample", cfg.Sample, "share of requests traced (OTEL_TRACES_SAMPLER_ARG); 0 or 1 traces every request")
 	flag.StringVar(&cfg.Windows, "windows", cfg.Windows, "shared: one window per round, the targets in equal shares; per_target: one window per target at the full rate")
 	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
+	flag.StringVar(&cfg.Warmup, "warmup", cfg.Warmup, "load run after each restart before the round's window (e.g. 30s); empty: none")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
 	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
 	flag.Parse()
@@ -161,27 +166,35 @@ func main() {
 		wlgen := filepath.Join(root, "wlgen", "wlgen_proc", "wlgen_proc", "wlgen_proc")
 		n, workload, collect := 0, 0.0, 0.0
 		for _, w := range windows {
-			must(compose("restart", jaegerCtr)) // each window's traces in isolation
-			must(waitJaeger(jaeger, 60*time.Second))
-			wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", cfg.Duration}
-			share, extra := 100/len(w), 100%len(w)
-			for i, t := range w {
-				s := share
-				if i < extra {
-					s++
+			load := func(duration string) *exec.Cmd {
+				wl := []string{"-tput", strconv.Itoa(cfg.Tput), "-duration", duration}
+				share, extra := 100/len(w), 100%len(w)
+				for i, t := range w {
+					s := share
+					if i < extra {
+						s++
+					}
+					wl = append(wl, "-"+t, strconv.Itoa(s))
 				}
-				wl = append(wl, "-"+t, strconv.Itoa(s))
+				cmd := exec.Command(wlgen, wl...)
+				if cfg.Workload != "" {
+					cmd = exec.Command("sh", append([]string{"-c", cfg.Workload + ` "$@"`, "recalibrator"}, wl...)...)
+				}
+				cmd.Dir, cmd.Env = root, append(os.Environ(), "PALETTE_BUILD="+root, "PALETTE_WLGEN="+wlgen)
+				for k, v := range env {
+					cmd.Env = append(cmd.Env, k+"="+v)
+				}
+				return cmd
 			}
-			cmd := exec.Command(wlgen, wl...)
-			if cfg.Workload != "" {
-				cmd = exec.Command("sh", append([]string{"-c", cfg.Workload + ` "$@"`, "recalibrator"}, wl...)...)
+			if cfg.Warmup != "" {
+				log.Printf("round %s: warming up for %s", label, cfg.Warmup)
+				must(run(load(cfg.Warmup)))
+				time.Sleep(time.Duration(cfg.Settle) * time.Second) // its last spans exported before Jaeger restarts
 			}
-			cmd.Dir, cmd.Env = root, append(os.Environ(), "PALETTE_BUILD="+root, "PALETTE_WLGEN="+wlgen)
-			for k, v := range env {
-				cmd.Env = append(cmd.Env, k+"="+v)
-			}
+			must(compose("restart", jaegerCtr)) // each window's traces in isolation, without the warm-up's
+			must(waitJaeger(jaeger, 60*time.Second))
 			began := time.Now()
-			must(run(cmd))
+			must(run(load(cfg.Duration)))
 			workload += time.Since(began).Seconds()
 			began = time.Now()
 			time.Sleep(time.Duration(cfg.Settle) * time.Second)
