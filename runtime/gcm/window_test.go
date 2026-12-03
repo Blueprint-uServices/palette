@@ -39,3 +39,24 @@ func TestWindowLiveAxis(t *testing.T) {
 		t.Fatalf("At(250) = %v on the live axis, want ~102", got)
 	}
 }
+
+func TestCorrectWindowSlowLevel(t *testing.T) {
+	loadCalibration()
+	params.windows = map[string]*Window{
+		"A|s":      {Composite: []float64{100, 200}, Model: []float64{100, 100}},
+		"A|s|slow": {Composite: []float64{100, 200}, Model: []float64{150, 250}},
+	}
+	defer func() { params.windows = nil }()
+	for _, c := range []struct {
+		slow float64
+		want float64
+	}{{0, -50}, {1, 50}} {
+		b := NewCausalBaggage()
+		b.Set(slowKey, c.slow)
+		ctx := SetBaggage(context.Background(), b)
+		CorrectWindow(ctx, b, "A", "s", 150, 0)
+		if got := WindowAdjust(ctx); got != c.want {
+			t.Errorf("slow %v: adjust %v, want %v", c.slow, got, c.want)
+		}
+	}
+}

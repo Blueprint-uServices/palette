@@ -35,7 +35,9 @@ then adds g(window) - window to the API's own work, so each state's calls count 
 level. The own diff leaves that change out. Each level's model window also carries a correction learned across rounds
 from the API's end to end: correction_k -= alpha * (Q_k(took) - Q_k(model latency)), so the harness's error outside
 the window (a late wake from its sleep) is made up in distribution, at each level. Only an API with one window state
-is corrected (with more, its end to end could not be split among them).
+is corrected (with more, its end to end could not be split among them). A state's slow requests (the request level,
+the event's slow) get their own mapping (api|state|slow), onto the model's windows and end to end in slow requests,
+so a request's window is slow with its own work as in the model.
 Books: per root also e2e_w1, the mean |Q_k(took) - Q_k(model latency)| over k = 1..99%; the driver keeps the round
 with the smallest.
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
@@ -118,7 +120,7 @@ def records(d: Path) -> pd.DataFrame:
         for t in json.load(open(f)).get("data", []):
             if incomplete(t):
                 continue
-            calls, adjust = {}, collections.Counter()
+            calls, adjust, slow = {}, collections.Counter(), {}
             for s in t["spans"]:
                 for log in s.get("logs") or []:
                     kv = {x["key"]: x["value"] for x in log["fields"]}
@@ -126,6 +128,7 @@ def records(d: Path) -> pd.DataFrame:
                         calls[s["spanID"]] = (s, kv["api"], {k: float(kv[k]) for k in FIELDS})
                     elif kv.get("event") == "palette.window":
                         adjust[s["spanID"]] += float(kv["adjust_us"])
+                        slow[s["spanID"]] = bool(kv.get("slow", False))
             by_id = {s["spanID"]: s for s in t["spans"]}
             parent, kids = {}, collections.defaultdict(list)
             for sid, (s, _, _) in calls.items():
@@ -151,7 +154,7 @@ def records(d: Path) -> pd.DataFrame:
                 part = e["own_part_us"] + adjust[sid]  # what it was asked to do: the window mapping's change included
                 rows.append({"api": api, "depth": depth(sid), "root": parent[sid] is None, "model": e["model_us"],
                              "own_part": e["own_part_us"], "request": e["request_us"], "took": took, "own": own,
-                             "hop_in": hop, "own_diff": own - part + hop})
+                             "hop_in": hop, "own_diff": own - part + hop, "slow": slow.get(sid, False)})
     return pd.DataFrame(rows)
 
 
@@ -165,22 +168,23 @@ def windows(d: Path, frame: pd.DataFrame, current: dict, alpha: float) -> dict:
                 for log in s.get("logs") or []:
                     kv = {x["key"]: x["value"] for x in log["fields"]}
                     if kv.get("event") == "palette.window":
-                        seen[f"{kv['api']}|{kv['state']}"].append((float(kv["window_us"]), float(kv["cost_us"])))
+                        level = bool(kv.get("slow", False))
+                        seen[(kv["api"], kv["state"], level)].append((float(kv["window_us"]), float(kv["cost_us"])))
     levels = np.linspace(0, 1, WINDOW_LEVELS)
-    states = collections.Counter(key.split("|")[0] for key in seen)
+    states = collections.Counter(api for api, _ in {(api, state) for api, state, _ in seen})
     out = {}
-    for key, v in seen.items():
+    for (api, state, level), v in seen.items():
         if len(v) < MIN_WINDOWS:
             continue
-        api = key.split("|")[0]
+        key = f"{api}|{state}" + ("|slow" if level else "")
         model = np.quantile([c for _, c in v], levels)
         correction = np.asarray((current.get(key) or {}).get("correction") or np.zeros(WINDOW_LEVELS))
-        g = frame[frame["api"] == api]
+        g = frame[(frame["api"] == api) & (frame["slow"] == level)]
         if states[api] == 1 and len(g) >= MIN_WINDOWS:
             k = np.clip(levels, 0.02, 0.98)  # the ends read at 2% and 98%
             gap = np.quantile(g["took"], k) - np.quantile(g["model"], k)
             correction = correction - alpha * gap
-            print(f"{api}: end to end gap p50 {gap[50]:.0f} p75 {gap[75]:.0f} p90 {gap[90]:.0f} µs; "
+            print(f"{key.split('|')[0]}{' (slow)' if level else ''}: end to end gap p50 {gap[50]:.0f} p75 {gap[75]:.0f} p90 {gap[90]:.0f} µs; "
                   f"correction p50 {correction[50]:.0f} p75 {correction[75]:.0f} p90 {correction[90]:.0f} µs")
         target = np.maximum.accumulate(np.maximum(model + correction, 0))  # a window map stays increasing
         out[key] = {"composite": np.quantile([w for w, _ in v], levels).round(1).tolist(),

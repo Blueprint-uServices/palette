@@ -76,11 +76,19 @@ func (g *Window) At(x float64) float64 {
 const windowAdjustKey = "__window_adjust"
 
 // CorrectWindow adds g(window) - window to the API call's own work for a state of api whose calls took window (µs),
-// so the state counts as the model's window at the same quantile level (ranked on the live axis); no learned g: nothing. A recording span gets a
-// palette.window event with the window, the state's modelled cost and the adjustment.
+// so the state counts as the model's window at the same quantile level (ranked on the live axis); no learned g: nothing.
+// A slow request (its request level) has its own g, onto the model's windows in slow requests (api|state|slow), so its
+// window is slow with its own work as in the model; without one, the request's g. A recording span gets a palette.window
+// event with the window, the state's modelled cost, the adjustment and the level.
 func CorrectWindow(ctx context.Context, b *CausalBaggage, api, state string, window, cost float64) {
-	adjust := 0.0
-	if g := loadWindow(api + "|" + state); g != nil && len(g.Composite) >= 2 && len(g.Composite) == len(g.Model) {
+	adjust, slow := 0.0, b.Get(slowKey) == 1
+	g := loadWindow(api + "|" + state)
+	if slow {
+		if gs := loadWindow(api + "|" + state + "|slow"); gs != nil {
+			g = gs
+		}
+	}
+	if g != nil && len(g.Composite) >= 2 && len(g.Composite) == len(g.Model) {
 		g.mu.Lock()
 		g.observe(window)
 		adjust = g.At(window) - window
@@ -89,7 +97,7 @@ func CorrectWindow(ctx context.Context, b *CausalBaggage, api, state string, win
 	b.Set(windowAdjustKey, b.Get(windowAdjustKey)+adjust)
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		span.AddEvent("palette.window", trace.WithAttributes(attribute.String("api", api), attribute.String("state", state),
-			attribute.Float64("window_us", window), attribute.Float64("cost_us", cost), attribute.Float64("adjust_us", adjust)))
+			attribute.Float64("window_us", window), attribute.Float64("cost_us", cost), attribute.Float64("adjust_us", adjust), attribute.Bool("slow", slow)))
 	}
 }
 
