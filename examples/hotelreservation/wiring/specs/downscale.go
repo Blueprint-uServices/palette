@@ -122,7 +122,11 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Wrote downscaled topology to", *ds_topo_file_ptr)
 
 	log.Println("Fitting state-level causal models against the downscaled topology")
-	err = gcm.FitStateModels(*ds_topo_file_ptr, *ds_state_data_file_ptr, *ds_state_info_file_ptr, *ds_quantile_points_ptr)
+	var fitArgs []string
+	if *request_level_hops_ptr { // process's flag: the downscaled fit reads the hops' waits as the full one does
+		fitArgs = append(fitArgs, "--request_level_hops")
+	}
+	err = gcm.FitStateModels(*ds_topo_file_ptr, *ds_state_data_file_ptr, *ds_state_info_file_ptr, *ds_quantile_points_ptr, fitArgs...)
 	if err != nil {
 		return services, err
 	}
