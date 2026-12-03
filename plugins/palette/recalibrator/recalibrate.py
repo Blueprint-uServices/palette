@@ -32,7 +32,10 @@ than shifting it.
 Windows: the nudge also learns, per state with enough calls, its calls' real window against the model's state cost at
 the same WINDOW_LEVELS quantile levels (the round's palette.window events), written next to the params; static mode
 then adds g(window) - window to the API's own work, so each state's calls count as the model's window at their
-level. The own diff leaves that change out.
+level. The own diff leaves that change out. Each level's model window also carries a correction learned across rounds
+from the API's end to end: correction_k -= alpha * (Q_k(took) - Q_k(model latency)), so the harness's error outside
+the window (a late wake from its sleep) is made up in distribution, at each level. Only an API with one window state
+is corrected (with more, its end to end could not be split among them).
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
 (|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
 (|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
@@ -150,9 +153,9 @@ def records(d: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def windows(d: Path) -> dict:
+def windows(d: Path, frame: pd.DataFrame, current: dict, alpha: float) -> dict:
     """Per state (api|state) with enough calls: its calls' real window and the model's state cost at the same
-    WINDOW_LEVELS quantile levels, the mapping static mode applies (gcm.Window)."""
+    WINDOW_LEVELS quantile levels, the mapping static mode applies (gcm.Window), the model's plus its correction."""
     seen = collections.defaultdict(list)
     for f in sorted(d.glob("*.json")):
         for t in json.load(open(f)).get("data", []):
@@ -162,9 +165,25 @@ def windows(d: Path) -> dict:
                     if kv.get("event") == "palette.window":
                         seen[f"{kv['api']}|{kv['state']}"].append((float(kv["window_us"]), float(kv["cost_us"])))
     levels = np.linspace(0, 1, WINDOW_LEVELS)
-    return {key: {"composite": np.quantile([w for w, _ in v], levels).round(1).tolist(),
-                  "model": np.quantile([c for _, c in v], levels).round(1).tolist()}
-            for key, v in seen.items() if len(v) >= MIN_WINDOWS}
+    states = collections.Counter(key.split("|")[0] for key in seen)
+    out = {}
+    for key, v in seen.items():
+        if len(v) < MIN_WINDOWS:
+            continue
+        api = key.split("|")[0]
+        model = np.quantile([c for _, c in v], levels)
+        correction = np.asarray((current.get(key) or {}).get("correction") or np.zeros(WINDOW_LEVELS))
+        g = frame[frame["api"] == api]
+        if states[api] == 1 and len(g) >= MIN_WINDOWS:
+            k = np.clip(levels, 0.02, 0.98)  # the ends read at 2% and 98%
+            gap = np.quantile(g["took"], k) - np.quantile(g["model"], k)
+            correction = correction - alpha * gap
+            print(f"{api}: end to end gap p50 {gap[50]:.0f} p75 {gap[75]:.0f} p90 {gap[90]:.0f} µs; "
+                  f"correction p50 {correction[50]:.0f} p75 {correction[75]:.0f} p90 {correction[90]:.0f} µs")
+        target = np.maximum.accumulate(np.maximum(model + correction, 0))  # a window map stays increasing
+        out[key] = {"composite": np.quantile([w for w, _ in v], levels).round(1).tolist(),
+                    "model": target.round(1).tolist(), "correction": correction.round(1).tolist()}
+    return out
 
 
 def median_diff(g: pd.DataFrame, at: np.ndarray) -> np.ndarray:
@@ -213,7 +232,8 @@ def binned_diff(g: pd.DataFrame) -> float | None:
 
 
 def nudge(args) -> int:
-    current = json.loads(args.current.read_text())["apis"] if args.current and args.current.exists() else {}
+    previous = json.loads(args.current.read_text()) if args.current and args.current.exists() else {}
+    current = previous.get("apis") or {}
     frame = records(args.round)
     if frame.empty:
         print("no palette.work events with model_us (static mode with -record_work?)")
@@ -238,7 +258,7 @@ def nudge(args) -> int:
                       "own": g["own"].mean(), "hop_in": g["hop_in"].mean(), "own_vs_part": (g["own"] - g["own_part"]).mean(),
                       "own_diff": g["own_diff"].median(), "own_diff_mean": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
                       "floored": float((g["request"] <= 0).mean()), "took": g["took"].mean(), "model": g["model"].mean()}
-    args.out.write_text(json.dumps({"apis": params, "windows": windows(args.round)}, indent=1))
+    args.out.write_text(json.dumps({"apis": params, "windows": windows(args.round, frame, previous.get("windows") or {}, args.alpha)}, indent=1))
     args.books.write_text(json.dumps({"apis": books}, indent=1))
     t = pd.DataFrame(books).T.sort_values("depth")
     with pd.option_context("display.width", 250, "display.max_columns", 20, "display.float_format", "{:.0f}".format):
