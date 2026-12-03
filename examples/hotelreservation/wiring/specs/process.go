@@ -18,6 +18,7 @@ var input_dir_ptr = flag.String("trace_dir", "", "Trace directory containing jso
 var quantile_points_ptr = flag.Int("quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
 var state_data_file_ptr = flag.String("state_data_file", "causal_data_states.csv", "Name of the file to hold per-state visit data")
 var state_info_file_ptr = flag.String("state_info_file", "causal_info_states.json", "Name of the file to hold fitted state-level causal parameters")
+var request_level_hops_ptr = flag.Bool("request_level_hops", true, "The request level also reads each hop's wait, and the overheads are fit per level")
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",
@@ -70,7 +71,11 @@ func makeProcessSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Fitting state-level causal models")
-	err = gcm.FitStateModels(*topo_file_ptr, *state_data_file_ptr, *state_info_file_ptr, *quantile_points_ptr)
+	var fitArgs []string
+	if *request_level_hops_ptr {
+		fitArgs = append(fitArgs, "--request_level_hops")
+	}
+	err = gcm.FitStateModels(*topo_file_ptr, *state_data_file_ptr, *state_info_file_ptr, *quantile_points_ptr, fitArgs...)
 	if err != nil {
 		return services, err
 	}
