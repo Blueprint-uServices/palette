@@ -22,3 +22,20 @@ func TestCorrectWindowWithoutMapping(t *testing.T) {
 		t.Fatalf("adjust %v without a learned mapping, want 0", got)
 	}
 }
+
+func TestWindowLiveAxis(t *testing.T) {
+	g := &Window{Composite: []float64{100, 110, 150}, Model: []float64{100, 102, 140}}
+	for i := 0; i < windowRing-1; i++ {
+		g.observe(200 + float64(i%101)) // a heavier network than the starting axis's
+	}
+	if g.Composite[0] != 100 {
+		t.Fatalf("axis %v changed before the ring filled", g.Composite)
+	}
+	g.observe(250)
+	if g.Composite[0] != 200 || g.Composite[2] != 300 {
+		t.Fatalf("live axis %v, want 200 .. 300", g.Composite)
+	}
+	if got := g.At(250); got < 101.5 || got > 102.5 { // the live median maps onto the model's
+		t.Fatalf("At(250) = %v on the live axis, want ~102", got)
+	}
+}

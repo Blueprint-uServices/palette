@@ -36,6 +36,8 @@ level. The own diff leaves that change out. Each level's model window also carri
 from the API's end to end: correction_k -= alpha * (Q_k(took) - Q_k(model latency)), so the harness's error outside
 the window (a late wake from its sleep) is made up in distribution, at each level. Only an API with one window state
 is corrected (with more, its end to end could not be split among them).
+Books: per root also e2e_w1, the mean |Q_k(took) - Q_k(model latency)| over k = 1..99%; the driver keeps the round
+with the smallest.
 stop: converged when every root's KS(took, model latency) moved by less than its noise band
 (|KS in 1a - KS in 1b|, at least 0.02) and every API's own diff, per own part bin, is within its band
 (|own time in 1a - own time in 1b|, at least 30 µs), or the API does no work on >= 90% of its calls.
@@ -258,6 +260,10 @@ def nudge(args) -> int:
                       "own": g["own"].mean(), "hop_in": g["hop_in"].mean(), "own_vs_part": (g["own"] - g["own_part"]).mean(),
                       "own_diff": g["own_diff"].median(), "own_diff_mean": g["own_diff"].mean(), "max_bin_diff": binned_diff(g),
                       "floored": float((g["request"] <= 0).mean()), "took": g["took"].mean(), "model": g["model"].mean()}
+        root = g[g["root"]]
+        if len(root) >= MIN_CALLS:  # how far its end to end is from the model's: mean |Q_k(took) - Q_k(model)|
+            k = np.linspace(0.01, 0.99, 99)
+            books[api]["e2e_w1"] = float(np.abs(np.quantile(root["took"], k) - np.quantile(root["model"], k)).mean())
     args.out.write_text(json.dumps({"apis": params, "windows": windows(args.round, frame, previous.get("windows") or {}, args.alpha)}, indent=1))
     args.books.write_text(json.dumps({"apis": books}, indent=1))
     t = pd.DataFrame(books).T.sort_values("depth")

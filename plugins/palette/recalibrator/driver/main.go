@@ -244,15 +244,16 @@ func main() {
 	final := filepath.Join(outDir, "params_"+best+".json")
 	if !fileExists(final) { // the best round ran without params (1a or 1b): no correction
 		must(os.WriteFile(filepath.Join(outDir, "calibration.json"), []byte(`{"apis": {}}`+"\n"), 0644))
-		log.Printf("calibration: none (round %s, without params, came closest: max |own diff| %.0f µs)", best, score)
+		log.Printf("calibration: none (round %s, without params, came closest: end to end W1 %.0f µs)", best, score)
 		return
 	}
 	must(copyFile(final, filepath.Join(outDir, "calibration.json")))
-	log.Printf("calibration: %s (the params of round %s, the closest: max |own diff| %.0f µs; last round %s)",
+	log.Printf("calibration: %s (the params of round %s, the closest: end to end W1 %.0f µs; last round %s)",
 		filepath.Join(outDir, "calibration.json"), best, score, last)
 }
 
-// bestRound is the round whose books came closest to the model: the smallest largest |mean own diff| over its APIs.
+// bestRound is the round whose roots' end to end came closest to the model: the smallest largest e2e_w1 (the mean
+// |quantile difference| of a root's latency and its model latency) over its roots.
 func bestRound(labels []string) (string, float64) {
 	best, bestScore := "", math.Inf(1)
 	for _, label := range labels {
@@ -262,7 +263,7 @@ func bestRound(labels []string) (string, float64) {
 		}
 		var books struct {
 			APIs map[string]struct {
-				OwnDiff float64 `json:"own_diff"`
+				E2EW1 *float64 `json:"e2e_w1"`
 			} `json:"apis"`
 		}
 		if json.Unmarshal(data, &books) != nil {
@@ -270,7 +271,9 @@ func bestRound(labels []string) (string, float64) {
 		}
 		score := 0.0
 		for _, b := range books.APIs {
-			score = math.Max(score, math.Abs(b.OwnDiff))
+			if b.E2EW1 != nil {
+				score = math.Max(score, *b.E2EW1)
+			}
 		}
 		if score < bestScore {
 			best, bestScore = label, score
