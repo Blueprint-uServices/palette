@@ -41,8 +41,10 @@ def request_levels(rows, context, overheads=None):
   signals = list(local.groupby(group))
   if overheads is not None:
     for (column, caller), hops in overheads.groupby(["column", "api"]):
-      # keyed apart from the caller's own invocation, which has a row per callee
-      index = pd.MultiIndex.from_arrays([hops.trace, hops.span + "|" + column], names=["trace", "span"])
+      # keyed apart from the caller's own invocation, which has a row per callee, and per call: an invocation can call
+      # the same callee more than once (Apollo's Mixed calls B, C and D serially, then again concurrently)
+      call = hops.groupby(["trace", "span"]).cumcount().astype(str)
+      index = pd.MultiIndex.from_arrays([hops.trace, hops.span + "|" + column + "|" + call], names=["trace", "span"])
       signals.append((f"{column} < {caller}", pd.Series(hops.value.clip(lower=0).to_numpy(), index=index)))
 
   marks = {}
