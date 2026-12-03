@@ -84,6 +84,7 @@ func main() {
 	flag.StringVar(&cfg.Workload, "workload_cmd", cfg.Workload, "a command that generates each round's load (see the package doc); empty runs the build's generator")
 	flag.StringVar(&cfg.Stat, "stat", cfg.Stat, "the nudge's statistic: median or quantile (recalibrate.py --stat); empty: median")
 	flag.StringVar(&cfg.Warmup, "warmup", cfg.Warmup, "load run after each restart before the round's window (e.g. 30s); empty: none")
+	serviceEnv := flag.String("service_env", "", "extra environment for every service but Jaeger, KEY=VALUE,KEY=VALUE (e.g. GOGC=400,GOMAXPROCS=16): the same harness as the composite the calibration is for")
 	flag.StringVar(&outDir, "out", filepath.Join(root, "recalibration"), "where rounds, books and calibration.json go")
 	from := flag.Int("from", 0, "resume at this round (2, 3, ...): the rounds before it are not run again; their round dirs and params_<from>.json must be in -out")
 	flag.Parse()
@@ -110,8 +111,16 @@ func main() {
 	if err := copyFile(filepath.Join(root, ".local.env"), filepath.Join(dockerDir, ".env")); err != nil {
 		log.Fatal(err)
 	}
-	if cfg.Sample > 0 && cfg.Sample < 1 {
-		must(writeSamplingOverride(cfg.Sample))
+	extra := map[string]string{}
+	for _, kv := range strings.Split(*serviceEnv, ",") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok {
+			extra[k] = v
+		} else if kv != "" {
+			log.Fatalf("-service_env: %q is not KEY=VALUE", kv)
+		}
+	}
+	if (cfg.Sample > 0 && cfg.Sample < 1) || len(extra) > 0 {
+		must(writeServiceOverride(cfg.Sample, extra))
 	}
 	_, port, _ := strings.Cut(env["JAEGER_UI_BIND_ADDR"], ":")
 	jaeger := "http://localhost:" + port
@@ -314,15 +323,20 @@ func recordTiming(phase, step string, start time.Time, detail map[string]any) {
 	f.Write(append(line, '\n'))
 }
 
-// writeSamplingOverride makes every service but Jaeger trace only a share of the requests: the root
-// decides, the services downstream follow it.
-func writeSamplingOverride(sample float64) error {
+// writeServiceOverride makes every service but Jaeger trace only a share of the requests (the root decides, the services
+// downstream follow it; a sample of 0 or 1 traces every request) and gives it the extra environment.
+func writeServiceOverride(sample float64, extra map[string]string) error {
 	out, err := composeOut("config", "--services")
 	if err != nil {
 		return err
 	}
-	env := map[string]string{"OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
-		"OTEL_TRACES_SAMPLER_ARG": strconv.FormatFloat(sample, 'g', -1, 64)}
+	env := map[string]string{}
+	if sample > 0 && sample < 1 {
+		env["OTEL_TRACES_SAMPLER"], env["OTEL_TRACES_SAMPLER_ARG"] = "parentbased_traceidratio", strconv.FormatFloat(sample, 'g', -1, 64)
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
 	services := map[string]any{}
 	for _, s := range strings.Fields(out) {
 		if !strings.Contains(s, "jaeger") {
@@ -338,7 +352,7 @@ func writeSamplingOverride(sample float64) error {
 		return err
 	}
 	composeFiles = []string{"-f", "docker-compose.yml", "-f", override}
-	log.Printf("tracing %g of requests (%s)", sample, override)
+	log.Printf("tracing %g of requests, extra environment %v (%s)", sample, extra, override)
 	return nil
 }
 
