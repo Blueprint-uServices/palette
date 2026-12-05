@@ -78,7 +78,7 @@ func (p *PreserveServiceImpl) Preserve(ctx context.Context, oti OrderTicketsInfo
 		return Order{}, nil
 	}
 
-	tripResponse := gtdr.tripResponse
+	tripResponse := gtdr.TripResponse
 	if oti.SeatType == 1 { // first class
 		if tripResponse.ConfortClass == 0 {
 			return Order{}, fmt.Errorf("seat not enough")
@@ -91,7 +91,7 @@ func (p *PreserveServiceImpl) Preserve(ctx context.Context, oti OrderTicketsInfo
 
 	// 4.1. Query for travel
 	travelQuery := Travel{
-		Trip:          gtdr.trip,
+		Trip:          gtdr.Trip,
 		StartPlace:    oti.From,
 		EndPlace:      oti.To,
 		DepartureTime: dateToString(),

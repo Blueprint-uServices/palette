@@ -35,6 +35,10 @@ type RouteServiceImpl struct {
 }
 
 func NewRouteServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (RouteService, error) {
+	err := initRouteDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &RouteServiceImpl{db: db}, nil
 }
 

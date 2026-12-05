@@ -16,7 +16,6 @@ import (
 // It is not a service that can be called; instead it pulls deliveries from
 // the delivery queue
 type DeliveryService interface {
-	Run(ctx context.Context) error
 	FindDelivery(ctx context.Context, orderID string) (Delivery, error)
 }
 
@@ -35,8 +34,8 @@ func (d *DeliveryServiceImpl) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		default:
-			var delivery *Delivery
-			ok, err := d.delQ.Pop(ctx, delivery)
+			var delivery Delivery
+			ok, err := d.delQ.Pop(ctx, &delivery)
 			if err != nil {
 				slog.Error(fmt.Sprintf("DeliveryService unable to pull delivery info from deliver queue due to %v", err))
 			}

@@ -106,7 +106,7 @@ func (s *SeatServiceImpl) GetLeftTicketOfInterval(ctx context.Context, seatReque
 		direstPart = 1.0 - direstPart
 	}
 
-	unusedNum := (seatTotalNum * int(direstPart)) - solidTicketSize
+	unusedNum := int(float64(seatTotalNum)*direstPart) - solidTicketSize
 	numOfLeftTicket += unusedNum
 	return numOfLeftTicket, nil
 }

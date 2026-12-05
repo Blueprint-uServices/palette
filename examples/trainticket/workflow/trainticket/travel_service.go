@@ -32,6 +32,10 @@ type TravelServiceImpl struct {
 }
 
 func NewTravelServiceImpl(ctx context.Context, basicService BasicService, seatService SeatService, routeService RouteService, trainService TrainService, travelDB backend.NoSQLDatabase) (TravelService, error) {
+	err := initTravelDB(ctx, travelDB)
+	if err != nil {
+		return nil, err
+	}
 	return &TravelServiceImpl{basicService: basicService, seatService: seatService, routeService: routeService, trainService: trainService, travelDB: travelDB}, nil
 }
 
@@ -147,14 +151,14 @@ func (t *TravelServiceImpl) DeleteTrip(ctx context.Context, tripID string) error
 }
 
 func (t *TravelServiceImpl) QueryInfo(ctx context.Context, info TripInfo) ([]TripResponse, error) {
-	if info.startPlace == "" || info.endPlace == "" || info.departureTime == "" {
+	if info.StartPlace == "" || info.EndPlace == "" || info.DepartureTime == "" {
 		return nil, fmt.Errorf("something null")
 	}
 	allTripList, err := t.findAll(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return t.getTicketsByBatch(ctx, allTripList, info.startPlace, info.endPlace, info.departureTime)
+	return t.getTicketsByBatch(ctx, allTripList, info.StartPlace, info.EndPlace, info.DepartureTime)
 
 }
 
@@ -220,8 +224,8 @@ func (t *TravelServiceImpl) GetTripAllDetailInfo(ctx context.Context, gtdi TripA
 	}
 
 	gtdr := TripAllDetail{
-		trip:         trip,
-		tripResponse: tripResponse,
+		Trip:         trip,
+		TripResponse: tripResponse,
 	}
 	return gtdr, nil
 }

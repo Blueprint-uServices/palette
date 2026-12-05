@@ -30,6 +30,10 @@ type ConfigServiceImpl struct {
 
 // Creates a new ConfigService object
 func NewConfigServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (ConfigService, error) {
+	err := initConfigDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &ConfigServiceImpl{db: db}, nil
 }
 

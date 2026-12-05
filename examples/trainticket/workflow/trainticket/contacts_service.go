@@ -29,6 +29,10 @@ type ContactsServiceImpl struct {
 }
 
 func NewContactsServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (ContactsService, error) {
+	err := initContactsDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &ContactsServiceImpl{contactsDB: db}, nil
 }
 

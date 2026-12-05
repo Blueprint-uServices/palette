@@ -1,4 +1,4 @@
-// Package main provides an application for compiling different wiring specs for TrainTicket application.
+// Package main provides an application for compiling wiring specs for the TrainTicket application.
 //
 // To display options and usage, invoke:
 //
@@ -6,16 +6,15 @@
 package main
 
 import (
-	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
-
 	"github.com/blueprint-uservices/blueprint/examples/trainticket/wiring/specs"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
 )
 
 func main() {
-	// Build a supported wiring spec
 	name := "TrainTicket"
 	cmdbuilder.MakeAndExecute(
 		name,
-		specs.Docker,
+		specs.Original,
+		specs.Process,
 	)
 }

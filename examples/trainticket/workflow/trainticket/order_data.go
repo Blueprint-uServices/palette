@@ -51,8 +51,8 @@ type Ticket struct {
 }
 
 type OrderSecurity struct {
-	orderNumInLastOneHour int
-	orderNumOfValidOrder  int
+	OrderNumInLastOneHour int
+	OrderNumOfValidOrder  int
 }
 
 type SoldTicket struct {

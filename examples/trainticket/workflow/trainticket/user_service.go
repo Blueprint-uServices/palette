@@ -33,6 +33,10 @@ type UserServiceImpl struct {
 
 // Creates and returns a UserService object
 func NewUserServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (UserService, error) {
+	err := initUserDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &UserServiceImpl{userDB: db}, nil
 }
 

@@ -150,8 +150,8 @@ func (o *OrderServiceImpl) SecurityInfoCheck(ctx context.Context, dateFrom strin
 		}
 	}
 
-	result.orderNumInLastOneHour = countOrderInOneHour
-	result.orderNumOfValidOrder = countTotalValidOrder
+	result.OrderNumInLastOneHour = countOrderInOneHour
+	result.OrderNumOfValidOrder = countTotalValidOrder
 	return result, err
 }
 

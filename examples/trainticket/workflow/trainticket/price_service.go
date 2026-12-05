@@ -25,6 +25,10 @@ type PriceServiceImpl struct {
 }
 
 func NewPriceServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (PriceService, error) {
+	err := initPriceDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &PriceServiceImpl{priceDB: db}, nil
 }
 

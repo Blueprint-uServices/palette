@@ -47,9 +47,9 @@ func (s *RebookServiceImpl) PayDifference(ctx context.Context, info RebookInfo) 
 	}
 	ticketPrice := "0"
 	if info.SeatType == 2 {
-		ticketPrice = gtdr.tripResponse.PriceForConfortClass
+		ticketPrice = gtdr.TripResponse.PriceForConfortClass
 	} else if info.SeatType == 3 {
-		ticketPrice = gtdr.tripResponse.PriceForEconomyClass
+		ticketPrice = gtdr.TripResponse.PriceForEconomyClass
 	}
 
 	oldPrice := order.Price
@@ -97,7 +97,7 @@ func (s *RebookServiceImpl) Rebook(ctx context.Context, info RebookInfo) error {
 	if err != nil {
 		return err
 	}
-	tripResponse := gtdr.tripResponse
+	tripResponse := gtdr.TripResponse
 	if info.SeatType == 2 {
 		if tripResponse.ConfortClass <= 0 {
 			fmt.Errorf("seat not enough")
@@ -112,9 +112,9 @@ func (s *RebookServiceImpl) Rebook(ctx context.Context, info RebookInfo) error {
 	//Return the original ticket so that someone else can book the corresponding seat
 	ticketPrice := "0"
 	if info.SeatType == 2 {
-		ticketPrice = gtdr.tripResponse.PriceForConfortClass
+		ticketPrice = gtdr.TripResponse.PriceForConfortClass
 	} else if info.SeatType == 3 {
-		ticketPrice = gtdr.tripResponse.PriceForEconomyClass
+		ticketPrice = gtdr.TripResponse.PriceForEconomyClass
 	}
 	oldPrice := order.Price
 	priceOld, _ := strconv.Atoi(oldPrice)
@@ -138,7 +138,7 @@ func (s *RebookServiceImpl) Rebook(ctx context.Context, info RebookInfo) error {
 }
 
 func (s *RebookServiceImpl) updateOrder(ctx context.Context, order Order, info RebookInfo, gtdr TripAllDetail, ticketPrice string) error {
-	trip := gtdr.trip
+	trip := gtdr.Trip
 	oldTripId := order.TrainNumber
 	order.TrainNumber = info.TripId
 	order.BoughtDate = time.Now().Format(time.DateOnly)

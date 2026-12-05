@@ -33,6 +33,10 @@ type TrainServiceImpl struct {
 
 // Creates a new TrainService object
 func NewTrainServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (TrainService, error) {
+	err := initTrainDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &TrainServiceImpl{db: db}, nil
 }
 

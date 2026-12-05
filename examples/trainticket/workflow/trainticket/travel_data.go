@@ -39,12 +39,12 @@ type TripResponse struct {
 }
 
 type TripAllDetail struct {
-	trip         Trip
-	tripResponse TripResponse
+	Trip         Trip
+	TripResponse TripResponse
 }
 
 type TripInfo struct {
-	startPlace    string
-	endPlace      string
-	departureTime string
+	StartPlace    string
+	EndPlace      string
+	DepartureTime string
 }

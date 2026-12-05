@@ -38,6 +38,10 @@ type StationServiceImpl struct {
 
 // Returns a new StationService object
 func NewStationServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (StationService, error) {
+	err := initStationDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &StationServiceImpl{stationDB: db}, nil
 }
 

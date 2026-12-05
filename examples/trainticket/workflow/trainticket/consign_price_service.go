@@ -27,6 +27,10 @@ type ConsignPriceServiceImpl struct {
 }
 
 func NewConsignPriceServiceImpl(ctx context.Context, db backend.NoSQLDatabase) (ConsignPriceService, error) {
+	err := initConsignPriceDB(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	return &ConsignPriceServiceImpl{db: db}, nil
 }
 
