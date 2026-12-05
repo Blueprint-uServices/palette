@@ -16,5 +16,6 @@ func main() {
 		name,
 		specs.Original,
 		specs.Process,
+		specs.Composite,
 	)
 }
