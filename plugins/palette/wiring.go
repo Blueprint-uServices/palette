@@ -44,8 +44,8 @@ func SetExecutionMode(mode string) error {
 }
 
 func validateWorkloadMechanism(mechanism string) error {
-	if mechanism != "mmul" && mechanism != "sleep" {
-		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, sleep")
+	if mechanism != "mmul" && mechanism != "mmul_noalloc" && mechanism != "sleep" {
+		return errors.New("Unknown workload mechanism: " + mechanism + ". Valid options are: mmul, mmul_noalloc, sleep")
 	}
 	return nil
 }
@@ -175,7 +175,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 
 	var B benchmark.Benchmark
 
-	if workload_mechanism == "mmul" {
+	if workload_mechanism == "mmul" || workload_mechanism == "mmul_noalloc" {
 		slog.Info("Generating benchmark file if required")
 		B, err = benchmark.NewMMulBenchmark("bmark.csv")
 		if err != nil {
@@ -255,7 +255,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 	var B benchmark.Benchmark
 
-	if workload_mechanism == "mmul" {
+	if workload_mechanism == "mmul" || workload_mechanism == "mmul_noalloc" {
 		slog.Info("Generating benchmark file if required")
 		B, err = benchmark.NewMMulBenchmark("bmark.csv")
 		if err != nil {
@@ -335,7 +335,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 
 	var B benchmark.Benchmark
 
-	if workload_mechanism == "mmul" {
+	if workload_mechanism == "mmul" || workload_mechanism == "mmul_noalloc" {
 		slog.Info("Generating benchmark file if required")
 		B, err = benchmark.NewMMulBenchmark("bmark.csv")
 		if err != nil {
@@ -423,6 +423,9 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	if err := validateWorkloadMechanism(workload_mechanism); err != nil {
 		return service_names, err
 	}
+	if workload_mechanism == "mmul_noalloc" { // its templates do fixed-size multiplies, not the GCM's timed work
+		return service_names, errors.New("workload mechanism mmul_noalloc needs a GCM composite")
+	}
 
 	err := cleanup(output_dir)
 	if err != nil {
@@ -431,7 +434,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 
 	var B benchmark.Benchmark
 
-	if workload_mechanism == "mmul" {
+	if workload_mechanism == "mmul" || workload_mechanism == "mmul_noalloc" {
 		slog.Info("Generating benchmark file if required")
 		B, err = benchmark.NewMMulBenchmark("bmark.csv")
 		if err != nil {

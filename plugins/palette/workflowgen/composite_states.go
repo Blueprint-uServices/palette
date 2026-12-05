@@ -367,6 +367,8 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- end}}
 	{{- if eq $mechanism "mmul" }}
 	gcm.DoWorkMMul(sample_work)
+	{{- else if eq $mechanism "mmul_noalloc" }}
+	gcm.DoWorkMMulNoAlloc(sample_work)
 	{{- else if eq $mechanism "sleep" }}
 	gcm.DoWorkSleep(sample_work)
 	{{- end }}
@@ -407,7 +409,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		start := time.Now()
 		call_ctx, {{if $.WallClock}}_{{else}}reply{{end}} := gcm.WithReply(ctx)
 		{{if and $c.IsLocal $c.OriginIface -}}
-		{{if $.WallClock}}_{{else}}gap{{end}}, err := gcm.LocalCall(call_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}", {{$.Receiver}}OverheadTable, {{if eq $.WorkMech "mmul"}}gcm.DoWorkMMul{{else}}gcm.DoWorkSleep{{end}}, func(ctx context.Context) error {
+		{{if $.WallClock}}_{{else}}gap{{end}}, err := gcm.LocalCall(call_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}", {{$.Receiver}}OverheadTable, {{if eq $.WorkMech "mmul"}}gcm.DoWorkMMul{{else if eq $.WorkMech "mmul_noalloc"}}gcm.DoWorkMMulNoAlloc{{else}}gcm.DoWorkSleep{{end}}, func(ctx context.Context) error {
 			_, err := handler.{{$c.APIName}}(ctx, make([]byte, {{$c.MsgSize}}))
 			return err
 		})

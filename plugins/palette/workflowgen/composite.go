@@ -240,6 +240,8 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	sample_work := handler.work_{{$f.Name}}.Rand(ctx)
 	{{- if eq $mechanism "mmul" }}
 	gcm.DoWorkMMul(sample_work)
+	{{- else if eq $mechanism "mmul_noalloc" }}
+	gcm.DoWorkMMulNoAlloc(sample_work)
 	{{- else if eq $mechanism "sleep" }}
 	gcm.DoWorkSleep(sample_work)
 	{{- end }}
