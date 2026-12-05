@@ -3,6 +3,7 @@ package trainticket
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/blueprint-uservices/blueprint/runtime/core/backend"
@@ -34,10 +35,20 @@ func (d *DeliveryServiceImpl) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		default:
+			// The queue decodes each message into a generic map and cannot copy it into a struct, so pop the map and
+			// decode it into a Delivery here
+			var msg map[string]interface{}
 			var delivery Delivery
-			ok, err := d.delQ.Pop(ctx, &delivery)
+			ok, err := d.delQ.Pop(ctx, &msg)
+			if err == nil && ok {
+				var raw []byte
+				if raw, err = json.Marshal(msg); err == nil {
+					err = json.Unmarshal(raw, &delivery)
+				}
+			}
 			if err != nil {
 				slog.Error(fmt.Sprintf("DeliveryService unable to pull delivery info from deliver queue due to %v", err))
+				continue
 			}
 			if ok {
 				coll, err := d.db.GetCollection(ctx, "delivery_db", "delivery")
