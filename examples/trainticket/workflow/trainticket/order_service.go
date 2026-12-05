@@ -3,10 +3,13 @@ package trainticket
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/blueprint-uservices/blueprint/runtime/core/backend"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type OrderService interface {
@@ -31,6 +34,19 @@ type OrderServiceImpl struct {
 }
 
 func NewOrderServiceImpl(ctx context.Context, orderDB backend.NoSQLDatabase) (OrderService, error) {
+	// Blueprint's NoSQL interface cannot create indexes: index the fields GetTicketListByDateAndTripID filters on,
+	// through a short-lived driver connection to the address Blueprint gives the order service's container
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI("mongodb://"+os.Getenv("ORDER_DB_DIAL_ADDR")))
+	if err != nil {
+		return nil, err
+	}
+	defer client.Disconnect(ctx)
+	_, err = client.Database("order_db").Collection("order").Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "TravelDate", Value: 1}, {Key: "TrainNumber", Value: 1}},
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &OrderServiceImpl{orderDB: orderDB}, nil
 }
 
