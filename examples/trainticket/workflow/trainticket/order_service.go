@@ -34,15 +34,17 @@ type OrderServiceImpl struct {
 }
 
 func NewOrderServiceImpl(ctx context.Context, orderDB backend.NoSQLDatabase) (OrderService, error) {
-	// Blueprint's NoSQL interface cannot create indexes: index the fields GetTicketListByDateAndTripID filters on,
-	// through a short-lived driver connection to the address Blueprint gives the order service's container
+	// Blueprint's NoSQL interface cannot create indexes: index the fields GetTicketListByDateAndTripID and the
+	// lookups by order ID (CreateNewOrder, GetOrderById, ...) filter on, through a short-lived driver connection to
+	// the address Blueprint gives the order service's container
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI("mongodb://"+os.Getenv("ORDER_DB_DIAL_ADDR")))
 	if err != nil {
 		return nil, err
 	}
 	defer client.Disconnect(ctx)
-	_, err = client.Database("order_db").Collection("order").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "TravelDate", Value: 1}, {Key: "TrainNumber", Value: 1}},
+	_, err = client.Database("order_db").Collection("order").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "TravelDate", Value: 1}, {Key: "TrainNumber", Value: 1}}},
+		{Keys: bson.D{{Key: "ID", Value: 1}}},
 	})
 	if err != nil {
 		return nil, err
