@@ -22,21 +22,22 @@ type {{.IfaceName}} interface {
 	{{end}}
 }
 
-type {{.Name}} struct {
+// Aletheia finds a service implementation by the name <interface>Impl.
+type {{.IfaceName}}Impl struct {
 	{{range $_, $d := .Spec.DepFields -}}
 	{{$d.Name}} {{$d.Iface}}
 	{{end}}
 }
 
 func New{{.Name}}({{.ConstructorString}}) ({{.IfaceName}}, error) {
-	handler := &{{.Name}}{}
+	handler := &{{.IfaceName}}Impl{}
 	{{range $d, $_ := .Spec.Dependencies -}}
 	handler.{{$d}} = {{$d}}
 	{{end}}
 	return handler, nil
 }
 
-{{$receiver := .Name -}}
+{{$receiver := print .IfaceName "Impl" -}}
 {{range $_, $f := .Spec.APIConfigs -}}
 func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) ([]byte, error) {
 	{{range $_, $c := $f.Configs}}
