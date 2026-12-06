@@ -34,10 +34,16 @@ type dynamicWorkflowClient struct {
 	Wrapped ir.IRNode
 }
 
+type typedWorkflowDependency struct {
+	Node string
+	Arg  gocode.Variable
+}
+
 type dynamicWorkflowHandler struct {
 	dynamicWorkflowNode
 
-	Args []ir.IRNode
+	Args      []ir.IRNode
+	TypedDeps []typedWorkflowDependency
 }
 
 func (n *dynamicWorkflowNode) Init(pkgName, name, serviceType, pkgPath string) error {
@@ -62,19 +68,13 @@ func (node *dynamicWorkflowNode) GetInterface(ctx ir.BuildContext) (service.Serv
 		make(map[string]gocode.Func),
 	}
 	for _, api := range node.Spec.APIConfigs {
-		name := api.Name
-		fn := gocode.Func{}
-		fn.Name = name
-
-		// Add the incoming arguments
-		// ctx will get automatically added by the template
-		fn.Arguments = append(fn.Arguments, gocode.Variable{Name: "args", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
-
-		// Add the return arguments
-		// error will get automatically added by the template
-		fn.Returns = append(fn.Returns, gocode.Variable{Name: "", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}})
-
-		iface.Methods[name] = fn
+		fn := gocode.Func{Name: api.Name}
+		// Blueprint adds the context argument and error result.
+		if !node.Spec.ContextOnly {
+			fn.Arguments = []gocode.Variable{{Name: "args", Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}}}
+			fn.Returns = []gocode.Variable{{Type: &gocode.Slice{SliceOf: &gocode.BasicType{Name: "byte"}}}}
+		}
+		iface.Methods[api.Name] = fn
 	}
 	return iface, nil
 }
@@ -125,6 +125,10 @@ func (node *dynamicWorkflowHandler) AddInstantiation(builder golang.NamespaceBui
 	ordered_deps := workflowgen.OrderDependencies(node.Spec.Dependencies)
 	for _, d := range ordered_deps {
 		constructor.Arguments = append(constructor.Arguments, gocode.Variable{Name: d, Type: &gocode.UserType{Package: node.PkgName, Name: workflowgen.ServiceIfaceName(d)}})
+	}
+
+	for _, dep := range node.TypedDeps {
+		constructor.Arguments = append(constructor.Arguments, dep.Arg)
 	}
 
 	slog.Info(fmt.Sprintf("Instantiating %v %v in %v/%v", node.ServiceType, node.InstanceName, builder.Info().Package.PackageName, builder.Info().FileName))

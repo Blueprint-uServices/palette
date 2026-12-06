@@ -42,7 +42,9 @@ func validateTrace(t *Trace, networkCallOps map[string]bool) bool {
 			}
 		}
 		if s.Role == RoleStrandedClient && networkCallOps[s.OperationName] {
-			return false
+			if _, datastore := storageOperation(s, "client"); !datastore {
+				return false
+			}
 		}
 	}
 	return true

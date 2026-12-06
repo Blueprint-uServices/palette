@@ -56,6 +56,10 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		return services, err
 	}
 
+	spec, err = configureStorage(spec)
+	if err != nil {
+		return services, err
+	}
 	log.Println("Creating composite workflow")
 
 	all_services, err := palette.CreateStateCompositeWorkflow(spec, topo, gcmStateInfo, "./workflow", "workflow", "workflow",
@@ -84,7 +88,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	for _, s := range all_services {
-		if !modelled[strings.ToLower(s)] {
+		if !modelled[strings.ToLower(s)] && !palette.IsStorageAdapter(s) {
 			services = append(services, s)
 			continue
 		}

@@ -5,6 +5,8 @@ import (
 	"io/ioutil"
 	"os"
 	"strings"
+
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 )
 
 const CHILD_TYPE = "CHILD_OF"
@@ -102,6 +104,7 @@ type TraceStats struct {
 	EffectiveSpanIntervals  map[string]Interval
 	OutcallNetworkOverheads map[string]uint64
 	LocalExecs              map[string]uint64
+	Storage                 map[string]topology.StorageOperation
 
 	ProcMap map[string]string
 	Graph   map[string][]string
@@ -112,6 +115,9 @@ type TraceStats struct {
 }
 
 func (ts TraceStats) APIName(s Span) string {
+	if op, ok := ts.Storage[s.SpanID]; ok {
+		return op.Site
+	}
 	return apiName(ts.ProcMap[s.Process], s.OperationName)
 }
 

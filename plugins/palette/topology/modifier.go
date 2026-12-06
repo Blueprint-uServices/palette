@@ -24,6 +24,7 @@ type Vertex struct {
 	Properties map[string]float64
 	PFA        []State
 	GCM        []CausalNode
+	Storage    *StorageOperation
 }
 
 type Partition struct {
@@ -102,7 +103,8 @@ func (tm *TopologyModifier) Init() error {
 				Incoming:   make(map[string]*Edge),
 				Properties: make(map[string]float64),
 				PFA:        api.PFA,
-				GCM:        api.GCM}
+				GCM:        api.GCM,
+				Storage:    api.Storage}
 			vertex.Properties["calls"] = float64(api.Calls)
 			vertex.Properties["exec"] = api.Exec
 			partition.Vertices[vertex.Id] = &vertex
@@ -297,11 +299,12 @@ func (tm *TopologyModifier) RegenerateUpdatedTopology() (*Topology, error) {
 			vertex := partition.Vertices[vertex_id]
 
 			api := API{
-				Name:  vertex.Name,
-				ID:    vertex.Id,
-				Calls: int(vertex.Properties["calls"]),
-				Exec:  vertex.Properties["exec"],
-				PFA:   vertex.PFA,
+				Name:    vertex.Name,
+				ID:      vertex.Id,
+				Calls:   int(vertex.Properties["calls"]),
+				Exec:    vertex.Properties["exec"],
+				PFA:     vertex.PFA,
+				Storage: vertex.Storage,
 			}
 
 			edge_ids := make([]string, 0, len(vertex.Outgoing))

@@ -42,6 +42,7 @@ type ServiceSpec struct {
 	HasOutcalls         bool
 	HasConcurrentStates bool
 	HasTransitions      bool
+	ContextOnly         bool
 	Dependencies        map[string]bool
 	APIConfigs          map[string]APIInfo
 }

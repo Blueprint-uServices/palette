@@ -31,6 +31,7 @@ func getOutCallID(serviceName string, APIName string) string {
 }
 
 type APIStats struct {
+	Storage     *topology.StorageOperation
 	Name        string
 	ID          string
 	Calls       int
@@ -122,6 +123,9 @@ func (ss *SystemStats) AddSpan(traceId string, span Span, children []Span, trace
 		stats.APIs[api_name] = &APIStats{Name: api_name, ID: api_name, Calls: 0, OutCalls: make(map[string]*OutcallStats), FSM: newFSM()}
 	}
 	api_stats := stats.APIs[api_name]
+	if op, ok := traceStats.Storage[span.SpanID]; ok {
+		api_stats.Storage = &op
+	}
 	// Increment the total number of calls
 	api_stats.Calls += 1
 
@@ -386,6 +390,7 @@ func (tg *TopologyGenerator) ParseTraceFile(tf *TracesFile) error {
 			span_map[span.SpanID] = span
 		}
 
+		captureStorageSites(&traceStat, span_map)
 		traceStat.Ancestors = ancestorAPIs(traceStat, span_map)
 
 		for spanid, children := range traceStat.Graph {
@@ -529,6 +534,7 @@ func (tg *TopologyGenerator) GenerateTopology() (*topology.Topology, error) {
 		for api_name, api_stats := range s.APIs {
 			api := topology.API{}
 			api.Name = api_name
+			api.Storage = api_stats.Storage
 			api.ID = api_name
 			api.Calls = api_stats.Calls
 			api.Exec = api_stats.CalcExec() / 1e3 // Convert to milliseconds as otel spans are in microseconds

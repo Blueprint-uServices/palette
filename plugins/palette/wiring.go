@@ -70,7 +70,7 @@ func cleanup(output_dir string) error {
 	return nil
 }
 
-func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
+func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark, storageRoutes map[string]string) map[string]*workflowgen.ServiceSpec {
 	msgsize := 64
 	resultsize := 64
 	all_services := make(map[string]*workflowgen.ServiceSpec)
@@ -91,6 +91,9 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 			for _, outcall := range api.Outcalls {
 				has_outcalls = true
 				outcall_service_name := getSanitizedServiceName(outcall.ServiceName)
+				if adapter, ok := storageRoutes[outcall.APIName]; ok {
+					outcall_service_name = adapter
+				}
 				o := workflowgen.Outcall{}
 				o.APIName = outcall.APIName
 				o.ServiceName = outcall_service_name
@@ -148,7 +151,11 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 		return service_names, err
 	}
 
-	err := cleanup(output_dir)
+	storagePlan, err := planStorage(spec, topo)
+	if err != nil {
+		return service_names, err
+	}
+	err = cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
@@ -170,7 +177,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, storagePlan.Routes)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
 		service_name := getSanitizedServiceName(s.Name)
@@ -188,6 +195,11 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 	}
 
 	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	service_names, err = wireStorage(spec, storagePlan, output_dir, pkgName, service_names)
 	if err != nil {
 		return service_names, err
 	}
@@ -228,7 +240,11 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 		return service_names, err
 	}
 
-	err := cleanup(output_dir)
+	storagePlan, err := planStorage(spec, topo)
+	if err != nil {
+		return service_names, err
+	}
+	err = cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
@@ -250,7 +266,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, storagePlan.Routes)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
 		service_name := getSanitizedServiceName(s.Name)
@@ -268,6 +284,11 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 	}
 
 	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	service_names, err = wireStorage(spec, storagePlan, output_dir, pkgName, service_names)
 	if err != nil {
 		return service_names, err
 	}
@@ -308,7 +329,11 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		return service_names, err
 	}
 
-	err := cleanup(output_dir)
+	storagePlan, err := planStorage(spec, topo)
+	if err != nil {
+		return service_names, err
+	}
+	err = cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
@@ -330,7 +355,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, storagePlan.Routes)
 	info_map := make(map[string]*topology.GCMStateServiceInfo)
 	for i := range stateInfo.Services {
 		info_map[getSanitizedServiceName(stateInfo.Services[i].Name)] = &stateInfo.Services[i]
@@ -348,6 +373,11 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 	}
 
 	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	service_names, err = wireStorage(spec, storagePlan, output_dir, pkgName, service_names)
 	if err != nil {
 		return service_names, err
 	}
@@ -383,7 +413,11 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 		return service_names, err
 	}
 
-	err := cleanup(output_dir)
+	storagePlan, err := planStorage(spec, topo)
+	if err != nil {
+		return service_names, err
+	}
+	err = cleanup(output_dir)
 	if err != nil {
 		return service_names, err
 	}
@@ -406,7 +440,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	}
 
 	G := workflowgen.NewGenerator(output_dir, pkgName)
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, storagePlan.Routes)
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		var err error
@@ -423,6 +457,11 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	}
 
 	err = G.GenerateModFile(module_name)
+	if err != nil {
+		return service_names, err
+	}
+
+	service_names, err = wireStorage(spec, storagePlan, output_dir, pkgName, service_names)
 	if err != nil {
 		return service_names, err
 	}
@@ -483,18 +522,23 @@ func CreateWorkload(spec wiring.WiringSpec, service_spec *workflowgen.ServiceSpe
 }
 
 func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType, output_dir string, serviceArgs ...string) string {
+	return addWorkflowService(spec, dynSpec, pkgName, serviceName, serviceType, output_dir, nil)
+}
+
+func addWorkflowService(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, pkgName, serviceName, serviceType, outputDir string, typedDeps []typedWorkflowDependency) string {
 	handlerName := serviceName + ".handler"
 	spec.Define(handlerName, &dynamicWorkflowHandler{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		// Create the IR node for the handler
 		handler := &dynamicWorkflowHandler{}
 		handler.Spec = dynSpec
-		if err := handler.Init(pkgName, serviceName, serviceType, output_dir); err != nil {
+		if err := handler.Init(pkgName, serviceName, serviceType, outputDir); err != nil {
 			return nil, err
 		}
 
 		// Derive constructorArgs from spec dependencies
 
-		handler.Args = make([]ir.IRNode, len(dynSpec.Dependencies))
+		handler.Args = make([]ir.IRNode, len(dynSpec.Dependencies)+len(typedDeps))
+		handler.TypedDeps = typedDeps
 		i := 0
 		ordered_deps := workflowgen.OrderDependencies(dynSpec.Dependencies)
 		for _, arg := range ordered_deps {
@@ -504,6 +548,12 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 			i++
 		}
 
+		for _, dep := range typedDeps {
+			if err := ns.Get(dep.Node, &handler.Args[i]); err != nil {
+				return nil, err
+			}
+			i++
+		}
 		return handler, nil
 	})
 
@@ -515,7 +565,7 @@ func addServiceToSpec(spec wiring.WiringSpec, dynSpec *workflowgen.ServiceSpec, 
 	spec.Define(clientName, &dynamicWorkflowClient{}, func(ns wiring.Namespace) (ir.IRNode, error) {
 		client := &dynamicWorkflowClient{}
 		client.Spec = dynSpec
-		if err := client.Init(pkgName, clientName, serviceType, output_dir); err != nil {
+		if err := client.Init(pkgName, clientName, serviceType, outputDir); err != nil {
 			return nil, err
 		}
 		return client, ns.Get(clientNext, &client.Wrapped)
@@ -533,6 +583,7 @@ func addWorkloadToSpec(spec wiring.WiringSpec, name string, dependency string) s
 	dependencies[dependency] = true
 	component.Dependencies = dependencies
 	component.HasOutcalls = true
+	component.ContextOnly = true
 	component.Name = name
 	methods := make(map[string]workflowgen.APIInfo)
 	fn := workflowgen.APIInfo{}
