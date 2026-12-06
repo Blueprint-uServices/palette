@@ -1,0 +1,6 @@
+{
+  "default": {"backend": "mongodb"},
+  "violations": [
+    {"pattern": "RI-2", "site": "WriteDependent", "peer": "ReadParent", "delay_ms": 25}
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "services": [
+    {
+      "name": "cart",
+      "apis": [
+        {
+          "name": "AddToCart", "id": "AddToCart", "calls": 1,
+          "children": [{"probability": 100, "service": "cart", "api": "WriteDependent", "id": "WriteDependent"}]
+        },
+        {
+          "name": "WriteDependent", "id": "WriteDependent", "calls": 1,
+          "storage": {"site": "WriteDependent", "service": "cart", "store": "cart_db", "collection": "items", "system": "nosql", "operation": "write", "key": "_id", "fields": {"ProductRef": "product"}}
+        },
+        {
+          "name": "ReadDependent", "id": "ReadDependent", "calls": 1,
+          "storage": {"site": "ReadDependent", "service": "cart", "store": "cart_db", "collection": "items", "system": "nosql", "operation": "read", "key": "_id", "fields": {"ProductRef": "product"}}
+        }
+      ]
+    },
+    {
+      "name": "catalog",
+      "apis": [
+        {
+          "name": "RemoveProduct", "id": "RemoveProduct", "calls": 1,
+          "children": [{"probability": 100, "service": "catalog", "api": "DeleteParent", "id": "DeleteParent"}]
+        },
+        {
+          "name": "WriteParent", "id": "WriteParent", "calls": 1,
+          "storage": {"site": "WriteParent", "service": "catalog", "store": "catalog_db", "collection": "products", "system": "nosql", "operation": "write", "key": "_id", "fields": {"ProductRef": "product"}}
+        },
+        {
+          "name": "ReadParent", "id": "ReadParent", "calls": 1,
+          "storage": {"site": "ReadParent", "service": "catalog", "store": "catalog_db", "collection": "products", "system": "nosql", "operation": "read", "key": "_id", "fields": {"ProductRef": "product"}}
+        },
+        {
+          "name": "DeleteParent", "id": "DeleteParent", "calls": 1,
+          "storage": {"site": "DeleteParent", "service": "catalog", "store": "catalog_db", "collection": "products", "system": "nosql", "operation": "delete", "key": "_id"}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+package specs
+
+import (
+	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	generated "github.com/blueprint-uservices/blueprint/examples/palette_ri2/workflow/workflow"
+	"github.com/blueprint-uservices/blueprint/plugins/cmdbuilder"
+	"github.com/blueprint-uservices/blueprint/plugins/goproc"
+	"github.com/blueprint-uservices/blueprint/plugins/http"
+	"github.com/blueprint-uservices/blueprint/plugins/linuxcontainer"
+	"github.com/blueprint-uservices/blueprint/plugins/mongodb"
+	"github.com/blueprint-uservices/blueprint/plugins/workflow"
+)
+
+var Default = cmdbuilder.SpecOption{
+	Name:        "default",
+	Description: "Analyze the generated cart and catalog storage services",
+	Build: func(spec wiring.WiringSpec) ([]string, error) {
+		products := mongodb.Container(spec, "palette_datastore_95eaabded8a15d86_backend")
+		items := mongodb.Container(spec, "palette_datastore_a5c211f40a2bc3a6_backend")
+		catalog := workflow.Service[generated.PaletteDatastore95eaabded8a15d86Interface](spec, "palette_datastore_95eaabded8a15d86", products)
+		cart := workflow.Service[generated.PaletteDatastoreA5c211f40a2bc3a6Interface](spec, "palette_datastore_a5c211f40a2bc3a6", catalog, items)
+
+		var targets []string
+		for _, service := range []string{cart, catalog} {
+			http.Deploy(spec, service)
+			goproc.Deploy(spec, service)
+			targets = append(targets, linuxcontainer.Deploy(spec, service))
+		}
+		return targets, nil
+	},
+}
