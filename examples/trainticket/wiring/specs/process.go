@@ -18,7 +18,7 @@ var input_dir_ptr = flag.String("trace_dir", "", "Trace directory containing jso
 var quantile_points_ptr = flag.Int("quantile_points", 101, "Number of quantile points to fit per node for empirical noise sampling")
 var state_data_file_ptr = flag.String("state_data_file", "causal_data_states.csv", "Name of the file to hold per-state visit data")
 var state_info_file_ptr = flag.String("state_info_file", "causal_info_states.json", "Name of the file to hold fitted state-level causal parameters")
-var request_level_hops_ptr = flag.Bool("request_level_hops", true, "The request level also reads each hop's wait, and the overheads are fit per level")
+var request_level_hops_ptr = flag.Bool("request_level_hops", false, "The request level also reads each hop's wait, and the overheads are fit per level") // off: no hop wait relates to the request (F58)
 
 var Process = cmdbuilder.SpecOption{
 	Name:        "process",

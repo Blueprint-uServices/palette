@@ -55,16 +55,17 @@ def request_levels(rows, context, overheads=None):
         marks[g] = pd.Series(upper.astype(float), index=values.index)
   while marks:
     held = without_own(pd.concat(marks.values()))
-    agree = {}
+    agreement = {}
     for g, m in marks.items():
       other = held.reindex(m.index)
       seen = other.notna()
       mine, theirs = m[seen] > 0.5, other[seen] > 0.5
-      if seen.sum() >= MIN_SHARED and mine.std() > 0 and theirs.std() > 0 and np.corrcoef(mine, theirs)[0, 1] >= MIN_AGREEMENT:
-        agree[g] = m
-    if len(agree) == len(marks):
+      ok = seen.sum() >= MIN_SHARED and mine.std() > 0 and theirs.std() > 0
+      agreement[g] = np.corrcoef(mine, theirs)[0, 1] if ok else -np.inf
+    worst = min(agreement, key=agreement.get)
+    if agreement[worst] >= MIN_AGREEMENT:
       break
-    marks = agree
+    del marks[worst]  # one at a time: unrelated groups dilute the others' agreement until they are gone
   if not marks:
     return {}, {}, 0.0
 
