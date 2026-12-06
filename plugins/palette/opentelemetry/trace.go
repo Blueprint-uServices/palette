@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/ioutil"
 	"os"
 	"strings"
@@ -29,6 +30,38 @@ type Reference struct {
 	RefType string `json:"refType"`
 	TraceID string `json:"traceID"`
 	SpanID  string `json:"spanID"`
+}
+
+// spanID reads a span id written as a JSON string or as a number. Jaeger writes
+// strings; the Alibaba call graph conversion writes numbers.
+type spanID string
+
+func (id *spanID) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*id = spanID(s)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return fmt.Errorf("span id %s is neither a string nor a number", b)
+	}
+	*id = spanID(n)
+	return nil
+}
+
+func (r *Reference) UnmarshalJSON(b []byte) error {
+	type plain Reference
+	var v struct {
+		plain
+		SpanID spanID `json:"spanID"` // shadows plain's
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*r = Reference(v.plain)
+	r.SpanID = string(v.SpanID)
+	return nil
 }
 
 type ProcInfo struct {
@@ -74,6 +107,20 @@ type Span struct {
 	Tags          []Tag             `json:"tags"`
 	Role          SpanRole          `json:"-"`
 	Dropped       bool              `json:"-"`
+}
+
+func (s *Span) UnmarshalJSON(b []byte) error {
+	type plain Span
+	var v struct {
+		plain
+		SpanID spanID `json:"spanId"` // shadows plain's
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*s = Span(v.plain)
+	s.SpanID = string(v.SpanID)
+	return nil
 }
 
 func (s Span) Kind() string {
