@@ -112,14 +112,17 @@ func makeDefaultSpec(spec wiring.WiringSpec) ([]string, error) {
 
 	// The workload client is not part of the analysed system.
 	services = slices.DeleteFunc(all_services, func(s string) bool { return s == "wlgen" })
-	nodes := map[string]string{}
+	nodes, routes := map[string]string{}, map[string]string{}
 	if setup != nil {
 		for name, adapter := range setup.plan.Adapters {
 			nodes[name] = adapter.Node
 		}
+		routes = setup.plan.Routes
 	}
-	log.Println("Writing analysis spec to", *analysis_spec_ptr)
-	entries, err := writeAnalysisSpec(spec, "./workflow", services, nodes)
+	roots, stubs := rootsAndStubs(topo, routes)
+	services = slices.DeleteFunc(services, func(s string) bool { return stubs[s] })
+	log.Println("Writing analysis spec to", *analysis_spec_ptr, "without", len(stubs), "services that only hold storage sites")
+	entries, err := writeAnalysisSpec(spec, "./workflow", services, nodes, roots)
 	if err != nil {
 		return nil, err
 	}

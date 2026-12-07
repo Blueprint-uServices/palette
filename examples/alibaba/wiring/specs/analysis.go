@@ -17,6 +17,7 @@ import (
 
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/ir"
 	"github.com/blueprint-uservices/blueprint/blueprint/pkg/wiring"
+	"github.com/blueprint-uservices/palette/plugins/palette/topology"
 	"github.com/blueprint-uservices/palette/plugins/palette/workflowgen"
 )
 
@@ -31,9 +32,10 @@ type analysisService struct {
 // writeAnalysisSpec writes the wiring spec Aletheia reads, from the
 // constructors in the generated workflow. Aletheia only builds the IR of this
 // spec, and sees the services inside a container and process. All of them go
-// into one process; the ones no service calls are deployed over HTTP, which
-// makes their methods Aletheia's entry points. It returns those services.
-func writeAnalysisSpec(spec wiring.WiringSpec, workflowDir string, names []string, nodes map[string]string) ([]string, error) {
+// into one process; the ones no service calls, and the roots, are deployed over
+// HTTP, which makes all their methods Aletheia's entry points. It returns those
+// services.
+func writeAnalysisSpec(spec wiring.WiringSpec, workflowDir string, names []string, nodes map[string]string, roots map[string]bool) ([]string, error) {
 	byIface := make(map[string]string, len(names))
 	for _, n := range names {
 		byIface[workflowgen.ServiceIfaceName(n)] = n
@@ -118,7 +120,7 @@ func writeAnalysisSpec(spec wiring.WiringSpec, workflowDir string, names []strin
 	fmt.Fprintf(&b, "\t\t}\n")
 	var entries []string
 	for _, s := range services {
-		if !called[s.name] {
+		if !called[s.name] || roots[s.name] {
 			entries = append(entries, s.name)
 			fmt.Fprintf(&b, "\t\thttp.Deploy(spec, %q)\n", s.name)
 		}
@@ -134,6 +136,41 @@ func writeAnalysisSpec(spec wiring.WiringSpec, workflowDir string, names []strin
 		return nil, err
 	}
 	return entries, os.WriteFile(*analysis_spec_ptr, src, 0644)
+}
+
+// rootsAndStubs reads the topology for the analysis spec. roots are the
+// services with an API no API calls, where traces start: Aletheia must see them
+// as entry points even when other services call them too. stubs are the
+// services all of whose APIs are realized storage sites: callers reach storage
+// through the adapters, so their generated methods are never called and are
+// left out of the analysis.
+func rootsAndStubs(topo *topology.Topology, routes map[string]string) (roots, stubs map[string]bool) {
+	targets := map[string]bool{} // service.API that some API calls
+	for _, service := range topo.Services {
+		for _, api := range service.APIs {
+			for _, call := range api.Outcalls {
+				if _, ok := routes[call.APIName]; !ok {
+					targets[sanitizedService(call.ServiceName)+"."+call.APIName] = true
+				}
+			}
+		}
+	}
+	roots, stubs = map[string]bool{}, map[string]bool{}
+	for _, service := range topo.Services {
+		name := sanitizedService(service.Name)
+		storage := 0
+		for _, api := range service.APIs {
+			if _, ok := routes[api.Name]; ok && api.Storage != nil {
+				storage++
+			} else if !targets[name+"."+api.Name] {
+				roots[name] = true
+			}
+		}
+		if storage > 0 && storage == len(service.APIs) {
+			stubs[name] = true
+		}
+	}
+	return roots, stubs
 }
 
 func sortedKeys[V any](m map[string]V) []string {
