@@ -103,7 +103,7 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	}
 
 	log.Println("Fitting causal model against the downscaled topology")
-	err = gcm.FitStateModels(*ds_topo_out_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr)
+	err = gcm.FitStateModels(*ds_topo_out_ptr, *ds_causal_data_file_ptr, *ds_causal_info_file_ptr, *ds_quantile_points_ptr, fitSwitches()...)
 	if err != nil {
 		return services, err
 	}

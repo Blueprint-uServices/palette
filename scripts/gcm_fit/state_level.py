@@ -9,6 +9,7 @@ from .common import quantiles, fit_overheads
 from .models import ConcurrentShareModel, PartlyFixedLinearModel
 from .transitions import fit_transitions
 from .chain_terms import chain_context, chain_terms
+from .latent_class import latent_classes
 
 def parse_state_graphs(topo_file):
   """Per API: its service, and per pfa state with a gcm: (edges, isconcurrent)."""
@@ -74,7 +75,7 @@ def fit_state(rows, edges, concurrent, quantile_points):
   scm = build_scm(edges, "__cost", frame, concurrent)
   return mechanism_params(scm, "__cost", frame, quantile_points)
 
-def fit_start(rows, api, edges, quantile_points):
+def fit_start(rows, api, edges, quantile_points, context, slow, held_out, chain_execs):
   inv = ["trace", "span"]
   local_exec, target = api + "_local_exec", api + "_latency"
   frame = (rows[rows.state == "start"].pivot(index=inv, columns="column", values="value")
@@ -88,18 +89,19 @@ def fit_start(rows, api, edges, quantile_points):
   gap = frame[target] - frame[parents].sum(axis=1)
   print(f"{api}: identity gap mean={gap.mean():.1f} max|gap|={gap.abs().max():.1f}")
 
-  context = chain_context(rows)
   if parents == [local_exec]:
     values = frame[target].to_numpy()
     params = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-    params.update(chain_terms(values, list(frame.index), context, quantile_points) or {})
+    if chain_execs:
+      params.update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
     return params
 
   scm = build_scm(edges, target, frame, concurrent=False)
   params = mechanism_params(scm, target, frame, quantile_points)
   values = frame[local_exec].to_numpy()
   params["local_exec"] = {"model": "normal", "mean": float(values.mean()), "stderr": float(values.std()), "quantiles": quantiles(values, quantile_points)}
-  params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points) or {})
+  if chain_execs:
+    params["local_exec"].update(chain_terms(values, list(frame.index), context, quantile_points, slow, held_out) or {})
   return params
 
 def fit_state_level(args):
@@ -107,6 +109,11 @@ def fit_state_level(args):
   is_overhead = df.column.str.endswith("_overhead")
   overhead_rows, df = df[is_overhead], df[~is_overhead]
   graphs = parse_state_graphs(args.topology)
+  # the latent class's terms live in chain_terms
+  chain_execs, latent_class = args.chain_execs, args.chain_execs and args.latent_class
+  context = chain_context(df) if chain_execs else {}
+  hops = overhead_rows if args.latent_class_hops else None
+  slow, held_out, slow_shares = latent_classes(df, context, hops) if latent_class else ({}, {}, {})
   by_service = {}
   for api, rows in df.groupby("api"):
     if api not in graphs:
@@ -114,7 +121,8 @@ def fit_state_level(args):
       continue
     states = graphs[api]["states"]
     start_edges, _ = states["start"]
-    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points), "states": [], "transitions": fit_transitions(rows)}
+    entry = {"name": api, "start": fit_start(rows, api, start_edges, args.quantile_points, context, slow, held_out, chain_execs),
+             "states": [], "transitions": fit_transitions(rows) if args.chain_transitions else []}
     for state, (edges, concurrent) in states.items():
       if state == "start":
         continue
@@ -123,6 +131,18 @@ def fit_state_level(args):
     by_service.setdefault(graphs[api]["service"], []).append(entry)
 
   observations = ((col[:-len("_overhead")], rows.value.to_numpy()) for col, rows in overhead_rows.groupby("column"))
-  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": fit_overheads(observations, args.quantile_points)}
+  overheads = fit_overheads(observations, args.quantile_points)
+  if hops is not None and slow_shares:
+    # a request's hops wait together: each callee's overhead in fast requests, and apart in slow ones
+    slow_trace = {trace: s for (trace, _), s in slow.items()}
+    for entry in overheads:
+      rows = overhead_rows[overhead_rows.column == entry["name"] + "_overhead"]
+      in_slow = rows.trace.map(slow_trace).fillna(0).to_numpy() > 0.5
+      if in_slow.any() and (~in_slow).any():
+        entry["quantiles"] = quantiles(rows.value[~in_slow], args.quantile_points)
+        entry["slow_quantiles"] = quantiles(rows.value[in_slow], args.quantile_points)
+  out = {"services": [{"name": s, "apis": apis} for s, apis in by_service.items()], "overheads": overheads}
+  if slow_shares:
+    out["slow_shares"] = slow_shares
   with open(args.states_out, "w") as f:
     json.dump(out, f, indent=4)

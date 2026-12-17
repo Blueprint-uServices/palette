@@ -21,6 +21,7 @@ type StateCompositeGenerator struct {
 	// model for it; off, every state keeps its fixed PFA probabilities.
 	ChainTransitions bool
 	ChainExecs       bool
+	SlowShares       map[string]float64 // per entry API: the share of its requests that draw the slow class; empty: no latent class
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -66,7 +67,11 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 			choices[api.Name][t.State] = t
 		}
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices}
+	slowShares := g.SlowShares
+	if !g.ChainExecs {
+		slowShares = nil // the slow terms are chain exec terms
+	}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShares}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
@@ -74,6 +79,7 @@ type stateCompositeArgs struct {
 	compositeArgs
 	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
 	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	SlowShares map[string]float64                               // entry api -> share of its requests that are slow
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -250,6 +256,8 @@ var _ sync.WaitGroup
 
 var {{.Name}}OverheadTable = {{.OverheadTable}}
 
+var {{.Name}}SlowOverheadTable = {{.SlowOverheadTable}}
+
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte) ([]byte, error)
@@ -298,6 +306,9 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	}
 	baggage := gcm.NewCausalBaggage()
 	gcm.EnterRequest(in, baggage, {{$fsm.APIID $f.Name}})
+	{{- if $fsm.SlowShares}}
+	gcm.EnterClass(in, baggage, {{index $fsm.SlowShares $f.Name}})
+	{{- end}}
 	ctx = gcm.SetBaggage(ctx, baggage)
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {
@@ -343,7 +354,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 			err_chan <- err
 			return
 		}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, {{$.Receiver}}SlowOverheadTable, "{{$c.APIName}}"){{end}}
 	}()
 	{{end -}}
 	wg.Wait()

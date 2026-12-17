@@ -3,6 +3,7 @@ package gcm
 import (
 	"context"
 	"math"
+	"math/rand"
 	"strconv"
 )
 
@@ -21,6 +22,7 @@ const (
 	chainLenKey    = "__chain_len"
 	chainKeyPrefix = "__chain_"
 	selfKey        = "__self"
+	slowKey        = "__slow"
 )
 
 // APIID is the FNV-1a hash of an API name. Codegen and the runtime agree on it
@@ -62,6 +64,25 @@ func EnterRequest(in, out *CausalBaggage, self uint32) {
 		out.Set(chainKeyPrefix+strconv.Itoa(i), float64(id))
 	}
 	out.Set(selfKey, float64(self))
+}
+
+// EnterClass passes the request's latent class (slow or fast) from the caller's
+// baggage in to this invocation's baggage out. The request's first invocation,
+// its entry API, finds no class yet and draws one: slow with probability share.
+func EnterClass(in, out *CausalBaggage, share float64) {
+	in.mu.RLock()
+	slow, set := in.Context[slowKey]
+	in.mu.RUnlock()
+	if !set && rand.Float64() < share {
+		slow = 1
+	}
+	out.Set(slowKey, slow)
+}
+
+// SlowFrom is whether ctx's request drew the slow class.
+func SlowFrom(ctx context.Context) bool {
+	b, err := GetBaggage(ctx)
+	return err == nil && b.Get(slowKey) == 1
 }
 
 // ChainFrom is the chain of the invocation whose baggage ctx carries.

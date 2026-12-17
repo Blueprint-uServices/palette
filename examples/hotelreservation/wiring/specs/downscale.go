@@ -22,7 +22,7 @@ var ds_causal_data_file_ptr = flag.String("ds_causal_data_file", "causal_data.cs
 var ds_causal_info_file_ptr = flag.String("ds_causal_info_file", "causal_info.json", "Name of the file to hold the model fitted against the downscaled topology")
 var ds_state_data_file_ptr = flag.String("ds_state_data_file", "causal_data_states.csv", "Name of the file to hold per-state visit data")
 var ds_state_info_file_ptr = flag.String("ds_state_info_file", "causal_info_states.json", "Name of the file to hold the state-level models fitted against the downscaled topology")
-var ds_quantile_points_ptr =flag.Int("ds_quantile_points", 1001, "Number of quantile points to fit per node for empirical noise sampling")
+var ds_quantile_points_ptr = flag.Int("ds_quantile_points", 1001, "Number of quantile points to fit per node for empirical noise sampling")
 
 var Downscale = cmdbuilder.SpecOption{
 	Name:        "downscale",
@@ -131,7 +131,11 @@ func makeDownscaleSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Wrote fitted causal model to", *ds_causal_info_file_ptr)
 
 	log.Println("Fitting state-level causal models against the downscaled topology")
-	err = gcm.FitStateModels(*ds_topo_file_ptr, *ds_state_data_file_ptr, *ds_state_info_file_ptr, *ds_quantile_points_ptr)
+	var fitArgs []string
+	if *latent_class_hops_ptr { // process's flag, so the downscaled fit looks at the network waits whenever the full fit does
+		fitArgs = append(fitArgs, "--latent_class_hops")
+	}
+	err = gcm.FitStateModels(*ds_topo_file_ptr, *ds_state_data_file_ptr, *ds_state_info_file_ptr, *ds_quantile_points_ptr, fitArgs...)
 	if err != nil {
 		return services, err
 	}
