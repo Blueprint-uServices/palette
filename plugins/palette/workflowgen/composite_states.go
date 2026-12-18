@@ -309,7 +309,7 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	{{- if $fsm.SlowShares}}
 	gcm.EnterClass(in, baggage, {{index $fsm.SlowShares $f.Name}})
 	{{- end}}
-	ctx = gcm.SetBaggage(ctx, baggage)
+	ctx = gcm.WithOutgoing(gcm.SetBaggage(ctx, baggage), gcm.Outgoing(baggage))
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {
 		return []byte{}, err
@@ -341,20 +341,32 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	}
 	latency := make([]float64, {{$length}})
-	err_chan := make(chan error, {{$length}})
-	var wg sync.WaitGroup
-	wg.Add({{$length}})
 	{{range $i, $c := .Calls -}}
-	go func() {
-		defer wg.Done()
+	call_{{$i}} := func() error {
 		start := time.Now()
 		call_ctx, reply := gcm.WithReply(ctx)
 		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
 		if err != nil {
-			err_chan <- err
-			return
+			return err
 		}
 		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, {{$.Receiver}}SlowOverheadTable, "{{$c.APIName}}"){{end}}
+		return nil
+	}
+	{{end -}}
+	{{if eq $length 1 -}}
+	if err := call_0(); err != nil {
+		return []byte{}, err
+	}
+	{{- else -}}
+	err_chan := make(chan error, {{$length}})
+	var wg sync.WaitGroup
+	wg.Add({{$length}})
+	{{range $i, $_ := .Calls -}}
+	go func() {
+		defer wg.Done()
+		if err := call_{{$i}}(); err != nil {
+			err_chan <- err
+		}
 	}()
 	{{end -}}
 	wg.Wait()
@@ -363,6 +375,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	default:
 	}
+	{{- end}}
 	{{range $i, $c := .Calls -}}
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
 	{{end -}}
