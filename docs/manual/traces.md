@@ -5,7 +5,7 @@ Palette learns everything about your system from its traces. This page says what
 ## What the Traces Must Contain
 
  * **Jaeger's JSON format**, as Jaeger's query API and its UI's download button produce it. Each file holds a `data` list of traces, and each trace holds its `spans` and `processes`.
- * **Every service instrumented.** Each service records a server span for every request it handles, and a client span, tagged `span.kind=client`, for every call it makes.
+ * **Every service instrumented.** Each service records a server span for every request it handles.
  * **Whole requests.** Each trace should hold every span of its request. Palette needs every request's full path through the system to learn how the services call each other.
 
 ## Collect Traces From Jaeger
