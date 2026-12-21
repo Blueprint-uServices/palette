@@ -25,5 +25,6 @@ func main() {
 		specs.Regen,
 		specs.Process,
 		specs.Downscale,
+		specs.Recalibrate,
 	)
 }
