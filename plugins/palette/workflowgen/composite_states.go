@@ -345,7 +345,21 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 	call_{{$i}} := func() error {
 		start := time.Now()
 		call_ctx, reply := gcm.WithReply(ctx)
+		{{if and $c.IsLocal $c.OriginIface -}}
+		// a call downscaling made local: the client and server spans it had
+		span_ctx, end_client := gcm.ClientSpan(call_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}")
+		span_ctx, end_server := gcm.ServerSpan(span_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}")
+		_, err := handler.{{$c.APIName}}(span_ctx, make([]byte, {{$c.MsgSize}}))
+		end_server(err)
+		end_client(err)
+		{{- else if and $c.IsLocal $c.OwnIface -}}
+		// a call local in the original too: its server span
+		span_ctx, end_server := gcm.ServerSpan(call_ctx, "{{$c.OwnIface}}", "{{$c.APIName}}")
+		_, err := handler.{{$c.APIName}}(span_ctx, make([]byte, {{$c.MsgSize}}))
+		end_server(err)
+		{{- else -}}
 		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
+		{{- end}}
 		if err != nil {
 			return err
 		}

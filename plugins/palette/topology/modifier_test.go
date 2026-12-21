@@ -49,6 +49,8 @@ func TestMergePartitionsAndRegenerate(t *testing.T) {
 	// The callee now lives in the merged partition - the outcall is local.
 	require.Equal(t, "parent", parent_api.Outcalls[0].ServiceName)
 	require.Equal(t, 100, parent_api.Outcalls[0].Probability)
+	// Each API keeps its original service; they differ, so the call was made local by the merge.
+	require.Equal(t, "parent", parent_api.Origin)
 
 	child_api, ok := apis["child_api_id"]
 	require.True(t, ok)
@@ -56,6 +58,16 @@ func TestMergePartitionsAndRegenerate(t *testing.T) {
 	require.Equal(t, 100, child_api.Calls)
 	require.Equal(t, 10.0, child_api.Exec)
 	require.Equal(t, 0, len(child_api.Outcalls))
+	require.Equal(t, "child", child_api.Origin)
+
+	// A topology that is merged again keeps the services its APIs came from.
+	tm2, err := topology.NewTopologyModifier(new_topo)
+	require.NoError(t, err)
+	again, err := tm2.RegenerateUpdatedTopology()
+	require.NoError(t, err)
+	for _, api := range again.Services[0].APIs {
+		require.Equal(t, apis[api.ID].Origin, api.Origin)
+	}
 }
 
 // func TestMerge(t *testing.T) {
