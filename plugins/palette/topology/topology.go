@@ -17,6 +17,7 @@ type Outcall struct {
 type API struct {
 	Name     string       `json:"name"`
 	ID       string       `json:"id"`
+	Origin   string       `json:"origin,omitempty"` // API's service before any merge
 	Calls    int          `json:"calls"`
 	Exec     float64      `json:"exec"`
 	Outcalls []Outcall    `json:"children"`

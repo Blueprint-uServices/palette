@@ -45,10 +45,18 @@ type serviceGCMArgs struct {
 }
 
 func (s *serviceGCMArgs) OverheadTable() string {
-	entries := make([]topology.GCMNetworkOverheadInfo, 0, len(s.Overheads))
-	for _, o := range s.Overheads {
+	return overheadTable(s.Overheads, func(o topology.GCMNetworkOverheadInfo) []float64 { return o.Quantiles })
+}
+
+func (s *serviceGCMArgs) SlowOverheadTable() string {
+	return overheadTable(s.Overheads, func(o topology.GCMNetworkOverheadInfo) []float64 { return o.SlowQuantiles })
+}
+
+func overheadTable(overheads []topology.GCMNetworkOverheadInfo, quantiles func(topology.GCMNetworkOverheadInfo) []float64) string {
+	entries := make([]topology.GCMNetworkOverheadInfo, 0, len(overheads))
+	for _, o := range overheads {
 		// fewer than two points is not a distribution to interpolate over
-		if len(o.Quantiles) >= 2 {
+		if len(quantiles(o)) >= 2 {
 			entries = append(entries, o)
 		}
 	}
@@ -60,7 +68,7 @@ func (s *serviceGCMArgs) OverheadTable() string {
 	b.WriteString("map[string][]float64{\n")
 	for _, o := range entries {
 		fmt.Fprintf(&b, "\t%q: {", o.Name)
-		for i, q := range o.Quantiles {
+		for i, q := range quantiles(o) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
@@ -133,7 +141,7 @@ func (m *modelArgs) TermsString(terms []topology.GCMQuantileTerm) string {
 		for i, v := range t.Quantiles {
 			q[i] = strconv.FormatFloat(v, 'g', -1, 64)
 		}
-		fmt.Fprintf(&b, "\n\t\t{ID: %d, Back: %d, Quantiles: []float64{%s}}, // %s", apiID(t.API), t.Back, strings.Join(q, ", "), t.API)
+		fmt.Fprintf(&b, "\n\t\t{ID: %d, Back: %d, Slow: %t, Quantiles: []float64{%s}}, // %s", apiID(t.API), t.Back, t.Slow, strings.Join(q, ", "), t.API)
 	}
 	b.WriteString("\n\t}")
 	return b.String()

@@ -77,6 +77,15 @@ func SampleOverhead(tables map[string][]float64, name string) float64 {
 	return sampleQuantiles(q)
 }
 
+// SampleOverheadIn is SampleOverhead from slowTables in a slow request, for a callee the fit has a
+// slow table for, and from tables otherwise.
+func SampleOverheadIn(ctx context.Context, tables, slowTables map[string][]float64, name string) float64 {
+	if q, ok := slowTables[name]; ok && len(q) >= 2 && SlowFrom(ctx) {
+		return sampleQuantiles(q)
+	}
+	return SampleOverhead(tables, name)
+}
+
 // ZeroNoise adds nothing - the causal equation's prediction is used as-is.
 type ZeroNoise struct{}
 
@@ -153,9 +162,11 @@ func NewStateSampler(ctx context.Context, Eqn func(baggage *CausalBaggage) float
 
 // QuantileTerm is one term of ChainQuantiles: Quantiles are added when the
 // API Back steps up the chain (1 the caller, 2 the grandparent) has id ID.
+// Back 0 is any caller; a Slow term applies only in a slow request.
 type QuantileTerm struct {
 	ID        uint32
 	Back      int
+	Slow      bool
 	Quantiles []float64
 }
 
@@ -173,9 +184,10 @@ type ChainQuantiles struct {
 
 func (q *ChainQuantiles) Rand(ctx context.Context) float64 {
 	chain := ChainFrom(ctx)
+	slow := SlowFrom(ctx)
 	var v []float64
 	for _, t := range q.Terms {
-		if chain.Back(t.Back) != t.ID {
+		if (t.Back != 0 && chain.Back(t.Back) != t.ID) || (t.Slow && !slow) {
 			continue
 		}
 		if v == nil {

@@ -21,6 +21,9 @@ var noise_mechanism_pfa_gcm = flag.String("noise_mech_composite", "empirical", "
 var composite_models_ptr = flag.String("composite_models", "api", "Causal models to generate from: api (causal_info_file) or state (state_info_file)")
 var chain_transitions_ptr = flag.Bool("chain_transitions", true, "Route states on the call chain where the fit has a model for it; false keeps the fixed PFA probabilities")
 var chain_execs_ptr = flag.Bool("chain_execs", true, "Sample local exec from the caller's and grandparent's terms where the fit has them; false keeps the pooled distribution")
+var trace_preservation_ptr = flag.Bool("trace_preservation", false, "Applicable on a modified topology. Calls to merged APIs record the client and server spans they had in the original system, and local outcalls in the learned topology record their server span (includes -trace_local_calls)")
+var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Local outcalls in the learned topology record their server span, like in the original system")
+var call_latency_ptr = flag.String("call_latency", "overhead", "How a caller counts the latency of a call to another service in its own model. reported: the latency the callee reports. overhead: that plus a network delay drawn from the overheads learned from the traces, so it matches what the original system measured at the caller")
 var workload_service_composite = flag.String("workload_service", "", "Service to drive the workload against. Defaults to the topology's entry service, which keeps working after interventions rename services.")
 
 var Composite = cmdbuilder.SpecOption{
@@ -64,7 +67,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 		if perr != nil {
 			return services, perr
 		}
-		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr)
+		all_services, err = palette.CreateStateCompositeWorkflow(spec, topo, stateInfo, "./workflow", "workflow", "workflow", "servicea", *workload_mechanism_pfa_gcm, *noise_mechanism_pfa_gcm, *chain_transitions_ptr, *chain_execs_ptr, *trace_preservation_ptr, *trace_local_calls_ptr, *call_latency_ptr)
 	default:
 		return services, errors.New("unknown -composite_models " + *composite_models_ptr + ", valid options are: api, state")
 	}

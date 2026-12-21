@@ -12,6 +12,10 @@ def parse_args():
   parser.add_argument('--state_data', type=str, help="Path to per-state csv file (state-level fit)")
   parser.add_argument('--states_out', type=str, help="Where to save the state-level fit")
   parser.add_argument('--quantile_points', type=int, default=101, help="Number of quantile points (0th through 100th percentile, inclusive) fit per node for empirical noise sampling")
+  parser.add_argument('--chain_transitions', action=argparse.BooleanOptionalAction, default=True, help="Fit transitions conditioned on the call chain")
+  parser.add_argument('--chain_execs', action=argparse.BooleanOptionalAction, default=True, help="Fit local execs conditioned on the caller and grandparent")
+  parser.add_argument('--latent_class', action=argparse.BooleanOptionalAction, default=True, help="Fit the latent class (needs --chain_execs: its terms are chain exec terms)")
+  parser.add_argument('--latent_class_hops', action=argparse.BooleanOptionalAction, default=False, help="Also look for the slow class in the network waits (*_overhead), and fit separate network overheads for slow and fast requests")
 
   return parser.parse_args()
 

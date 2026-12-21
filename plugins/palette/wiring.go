@@ -70,10 +70,20 @@ func cleanup(output_dir string) error {
 	return nil
 }
 
-func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]*workflowgen.ServiceSpec {
+func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark, tracePreservation bool, traceLocalCalls bool) map[string]*workflowgen.ServiceSpec {
 	msgsize := 64
 	resultsize := 64
 	all_services := make(map[string]*workflowgen.ServiceSpec)
+	// each API's service before any merge
+	original := make(map[string]string)
+	for _, service := range topo.Services {
+		for _, api := range service.APIs {
+			original[api.ID] = service.Name
+			if api.Origin != "" {
+				original[api.ID] = api.Origin
+			}
+		}
+	}
 	for _, service := range topo.Services {
 		service_name := getSanitizedServiceName(service.Name)
 		slog.Info(fmt.Sprintf("Processing service %s", service_name))
@@ -100,6 +110,14 @@ func getServiceSpecs(topo *topology.Topology, B benchmark.Benchmark) map[string]
 				if outcall_service_name == service_name {
 					// The callee lives in this same service so it's a direct method call
 					o.IsLocal = true
+					// a call between APIs from different original services was made local by merging
+					if callee := original[outcall.ID]; callee != original[api.ID] {
+						if tracePreservation {
+							o.OriginIface = workflowgen.ServiceIfaceName(getSanitizedServiceName(callee))
+						}
+					} else if traceLocalCalls || tracePreservation { // trace preservation includes the local calls
+						o.OwnIface = workflowgen.ServiceIfaceName(getSanitizedServiceName(callee))
+					}
 				} else {
 					dependencies[outcall_service_name] = true
 				}
@@ -170,7 +188,7 @@ func CreateGCMWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gcmInfo 
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, false, false)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
 		service_name := getSanitizedServiceName(s.Name)
@@ -250,7 +268,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, false, false)
 	info_map := make(map[string]*topology.GCMServiceInfo)
 	for _, s := range gcmInfo.Services {
 		service_name := getSanitizedServiceName(s.Name)
@@ -297,7 +315,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, tracePreservation bool, traceLocalCalls bool, callLatency string) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -330,7 +348,7 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 		}
 	}
 
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, tracePreservation, traceLocalCalls)
 	info_map := make(map[string]*topology.GCMStateServiceInfo)
 	for i := range stateInfo.Services {
 		info_map[getSanitizedServiceName(stateInfo.Services[i].Name)] = &stateInfo.Services[i]
@@ -338,6 +356,14 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 	G := workflowgen.NewStateCompositeGenerator(output_dir, pkgName)
 	G.ChainTransitions = chainTransitions
 	G.ChainExecs = chainExecs
+	G.SlowShares = stateInfo.SlowShares
+	switch callLatency {
+	case "reported":
+	case "overhead":
+		G.AddOverhead = true
+	default:
+		return service_names, fmt.Errorf("unsupported call_latency option %q", callLatency)
+	}
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
@@ -406,7 +432,7 @@ func CreateWorkflow(spec wiring.WiringSpec, topo *topology.Topology, output_dir 
 	}
 
 	G := workflowgen.NewGenerator(output_dir, pkgName)
-	all_services := getServiceSpecs(topo, B)
+	all_services := getServiceSpecs(topo, B, false, false)
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
 		var err error

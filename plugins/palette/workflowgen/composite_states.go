@@ -21,6 +21,8 @@ type StateCompositeGenerator struct {
 	// model for it; off, every state keeps its fixed PFA probabilities.
 	ChainTransitions bool
 	ChainExecs       bool
+	SlowShares       map[string]float64 // per entry API: the share of its requests that draw the slow class; empty: no latent class
+	AddOverhead      bool               // a remote call's latency adds a draw of its learned network overhead
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -66,14 +68,20 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 			choices[api.Name][t.State] = t
 		}
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices}
+	slowShares := g.SlowShares
+	if !g.ChainExecs {
+		slowShares = nil // the slow terms are chain exec terms
+	}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShares, g.AddOverhead}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
 type stateCompositeArgs struct {
 	compositeArgs
-	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
-	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	StateInfos  map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
+	Choices     map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	SlowShares  map[string]float64                               // entry api -> share of its requests that are slow
+	AddOverhead bool
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -135,8 +143,9 @@ type stateCall struct {
 
 type stateCompositeStateArgs struct {
 	stateArgs
-	Calls  []stateCall
-	Choice *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	Calls       []stateCall
+	Choice      *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	AddOverhead bool
 }
 
 type stateCostModel struct {
@@ -186,6 +195,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Name = funcs[state.ID]
 		args.ID = state.ID
 		args.ResultSize = info.ResultSize
+		args.AddOverhead = f.AddOverhead
 		if t, ok := f.Choices[apiName][state.ID]; ok {
 			choice, err := newChoice(t, funcs, apiName)
 			if err != nil {
@@ -250,6 +260,8 @@ var _ sync.WaitGroup
 
 var {{.Name}}OverheadTable = {{.OverheadTable}}
 
+var {{.Name}}SlowOverheadTable = {{.SlowOverheadTable}}
+
 type {{.IfaceName}} interface {
 	{{range $_, $f := .Spec.APIConfigs -}}
 	{{$f.Name}}(ctx context.Context, args []byte) ([]byte, error)
@@ -298,7 +310,10 @@ func (handler *{{$receiver}}) {{$f.Name -}} (ctx context.Context, args []byte) (
 	}
 	baggage := gcm.NewCausalBaggage()
 	gcm.EnterRequest(in, baggage, {{$fsm.APIID $f.Name}})
-	ctx = gcm.SetBaggage(ctx, baggage)
+	{{- if $fsm.SlowShares}}
+	gcm.EnterClass(in, baggage, {{index $fsm.SlowShares $f.Name}})
+	{{- end}}
+	ctx = gcm.WithOutgoing(gcm.SetBaggage(ctx, baggage), gcm.Outgoing(baggage))
 	res, err := handler.{{$f.Name -}}_start(ctx, args)
 	if err != nil {
 		return []byte{}, err
@@ -330,20 +345,46 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	}
 	latency := make([]float64, {{$length}})
+	{{range $i, $c := .Calls -}}
+	call_{{$i}} := func() error {
+		start := time.Now()
+		call_ctx, reply := gcm.WithReply(ctx)
+		{{if and $c.IsLocal $c.OriginIface -}}
+		// a call downscaling made local: the client and server spans it had
+		span_ctx, end_client := gcm.ClientSpan(call_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}")
+		span_ctx, end_server := gcm.ServerSpan(span_ctx, "{{$c.OriginIface}}", "{{$c.APIName}}")
+		_, err := handler.{{$c.APIName}}(span_ctx, make([]byte, {{$c.MsgSize}}))
+		end_server(err)
+		end_client(err)
+		{{- else if and $c.IsLocal $c.OwnIface -}}
+		// a call local in the original too: its server span
+		span_ctx, end_server := gcm.ServerSpan(call_ctx, "{{$c.OwnIface}}", "{{$c.APIName}}")
+		_, err := handler.{{$c.APIName}}(span_ctx, make([]byte, {{$c.MsgSize}}))
+		end_server(err)
+		{{- else -}}
+		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
+		{{- end}}
+		if err != nil {
+			return err
+		}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and $.AddOverhead (not $c.IsLocal))}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, {{$.Receiver}}SlowOverheadTable, "{{$c.APIName}}"){{end}}
+		return nil
+	}
+	{{end -}}
+	{{if eq $length 1 -}}
+	if err := call_0(); err != nil {
+		return []byte{}, err
+	}
+	{{- else -}}
 	err_chan := make(chan error, {{$length}})
 	var wg sync.WaitGroup
 	wg.Add({{$length}})
-	{{range $i, $c := .Calls -}}
+	{{range $i, $_ := .Calls -}}
 	go func() {
 		defer wg.Done()
-		start := time.Now()
-		call_ctx, reply := gcm.WithReply(ctx)
-		_, err := handler.{{if $c.IsLocal}}{{$c.APIName}}{{else}}{{$c.ServiceName}}.{{$c.APIName}}{{end}}(call_ctx, make([]byte, {{$c.MsgSize}}))
-		if err != nil {
+		if err := call_{{$i}}(); err != nil {
 			err_chan <- err
-			return
 		}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverhead({{$.Receiver}}OverheadTable, "{{$c.APIName}}"){{end}}
 	}()
 	{{end -}}
 	wg.Wait()
@@ -352,6 +393,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		return []byte{}, err
 	default:
 	}
+	{{- end}}
 	{{range $i, $c := .Calls -}}
 	baggage.Set("{{$c.Node}}", latency[{{$i}}])
 	{{end -}}
