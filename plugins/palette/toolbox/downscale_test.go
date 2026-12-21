@@ -19,7 +19,7 @@ func TestDownscaleSimple(t *testing.T) {
 
 	require.Equal(t, 1, len(new_topo.Services))
 	service := new_topo.Services[0]
-	require.Equal(t, "child_parent", service.Name)
+	require.Equal(t, "child", service.Name)
 
 	api_ids := make(map[string]bool)
 	for _, api := range service.APIs {

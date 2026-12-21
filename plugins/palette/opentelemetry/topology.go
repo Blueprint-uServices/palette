@@ -460,6 +460,7 @@ func (tg *TopologyGenerator) WriteFilterReport(fname string) error {
 
 func (tg *TopologyGenerator) ParseTraces(folder string) error {
 	var wg sync.WaitGroup
+	var unreadable atomic.Int64
 	ch := make(chan string)
 
 	// Use 500 goroutines in parallel (Could increase this somehow)
@@ -471,7 +472,9 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 			for path := range ch {
 				tf, err := ParseTraceFile(path)
 				if err != nil {
-					log.Println(err)
+					log.Printf("%s: %v", path, err)
+					unreadable.Add(1)
+					continue // a file that did not decode has no traces to parse
 				}
 				err = tg.ParseTraceFile(tf)
 				if err != nil {
@@ -493,6 +496,10 @@ func (tg *TopologyGenerator) ParseTraces(folder string) error {
 
 	close(ch)
 	wg.Wait()
+
+	if n := unreadable.Load(); n > 0 {
+		return fmt.Errorf("%d trace files in %s could not be read, each logged above", n, folder)
+	}
 
 	tg.skewMux.Lock()
 	s := tg.skew
