@@ -22,6 +22,7 @@ type StateCompositeGenerator struct {
 	ChainTransitions bool
 	ChainExecs       bool
 	SlowShares       map[string]float64 // per entry API: the share of its requests that draw the slow class; empty: no latent class
+	AddOverhead      bool               // a remote call's latency adds a draw of its learned network overhead
 }
 
 func NewStateCompositeGenerator(outdir string, packageName string) *StateCompositeGenerator {
@@ -71,15 +72,16 @@ func (g *StateCompositeGenerator) Generate(s *ServiceSpec, info *topology.GCMSta
 	if !g.ChainExecs {
 		slowShares = nil // the slow terms are chain exec terms
 	}
-	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShares}
+	args := stateCompositeArgs{compositeArgs{serviceGCMArgs{sargs, nil, starts, workloadMechanism, noiseMechanism, overheads}}, states, choices, slowShares, g.AddOverhead}
 	return gogen.ExecuteTemplateToFile("PaletteWorkflowGenStateComposite", stateCompositeServiceTemplate, &args, filename)
 }
 
 type stateCompositeArgs struct {
 	compositeArgs
-	StateInfos map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
-	Choices    map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
-	SlowShares map[string]float64                               // entry api -> share of its requests that are slow
+	StateInfos  map[string]map[string]topology.GCMAPIInfo        // api -> state id -> cost model
+	Choices     map[string]map[string]topology.GCMTransitionInfo // api -> state id -> chain-conditioned transition
+	SlowShares  map[string]float64                               // entry api -> share of its requests that are slow
+	AddOverhead bool
 }
 
 // apiID matches gcm.APIID in the runtime: the FNV-1a hash of the API name.
@@ -141,8 +143,9 @@ type stateCall struct {
 
 type stateCompositeStateArgs struct {
 	stateArgs
-	Calls  []stateCall
-	Choice *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	Calls       []stateCall
+	Choice      *choiceArgs // the next state conditioned on the chain; nil keeps the PFA cutoffs
+	AddOverhead bool
 }
 
 type stateCostModel struct {
@@ -192,6 +195,7 @@ func (f *stateCompositeArgs) GenerateStates(apiName string) (string, error) {
 		args.Name = funcs[state.ID]
 		args.ID = state.ID
 		args.ResultSize = info.ResultSize
+		args.AddOverhead = f.AddOverhead
 		if t, ok := f.Choices[apiName][state.ID]; ok {
 			choice, err := newChoice(t, funcs, apiName)
 			if err != nil {
@@ -363,7 +367,7 @@ func (handler *{{.Receiver}}) {{.Name -}} (ctx context.Context, args []byte) ([]
 		if err != nil {
 			return err
 		}
-		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if $c.InjectOverhead}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, {{$.Receiver}}SlowOverheadTable, "{{$c.APIName}}"){{end}}
+		latency[{{$i}}] = gcm.ReadDuration(reply, float64(time.Since(start).Nanoseconds()) / 1e3){{if or $c.InjectOverhead (and $.AddOverhead (not $c.IsLocal))}} + gcm.SampleOverheadIn(ctx, {{$.Receiver}}OverheadTable, {{$.Receiver}}SlowOverheadTable, "{{$c.APIName}}"){{end}}
 		return nil
 	}
 	{{end -}}

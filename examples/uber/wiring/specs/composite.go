@@ -23,6 +23,7 @@ var chain_transitions_ptr = flag.Bool("chain_transitions", true, "Route states o
 var chain_execs_ptr = flag.Bool("chain_execs", true, "Sample local exec from the caller's and grandparent's terms where the fit has them; false keeps the pooled distribution")
 var trace_preservation_ptr = flag.Bool("trace_preservation", false, "Applicable on a modified topology. Calls to merged APIs record the client and server spans they had in the original system, and local outcalls in the learned topology record their server span (includes -trace_local_calls)")
 var trace_local_calls_ptr = flag.Bool("trace_local_calls", false, "Local outcalls in the learned topology record their server span, like in the original system")
+var call_latency_ptr = flag.String("call_latency", "reported", "How a caller counts the latency of a call to another service in its own model. reported: the latency the callee reports. overhead: that plus a network delay drawn from the overheads learned from the traces, so it matches what the original system measured at the caller")
 
 var Composite = cmdbuilder.SpecOption{
 	Name:        "composite",
@@ -61,7 +62,7 @@ func makeCompositeSpec(spec wiring.WiringSpec) ([]string, error) {
 	log.Println("Creating composite workflow")
 
 	all_services, err := palette.CreateStateCompositeWorkflow(spec, topo, gcmStateInfo, "./workflow", "workflow", "workflow",
-		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite, *chain_transitions_ptr, *chain_execs_ptr, *trace_preservation_ptr, *trace_local_calls_ptr)
+		*entry_service_ptr, *workload_mechanism_composite, *noise_mechanism_composite, *chain_transitions_ptr, *chain_execs_ptr, *trace_preservation_ptr, *trace_local_calls_ptr, *call_latency_ptr)
 	if err != nil {
 		return services, err
 	}
