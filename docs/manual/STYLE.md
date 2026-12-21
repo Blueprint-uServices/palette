@@ -1,17 +1,17 @@
-# Palette Documentation Style Guide
+# User Manual Style Guide
 
-This guide keeps Palette's documentation consistent. Read it before you write or change a page. The documentation follows the style and layout of [Blueprint's](https://github.com/Blueprint-uServices/blueprint) documentation.
+This guide keeps the User Manual consistent, together with the root `README.md` and the examples' `README.md` files that it links to. Read it before you write or change one of these pages. The documentation follows the style and layout of [Blueprint's](https://github.com/Blueprint-uServices/blueprint) documentation.
 
 ## Audience
 
-The reader wants to model their own microservice system with Palette. They know microservices, tracing and Docker. They do not know statistics or causal modelling, and they do not need to.
+The reader wants to model their own microservice system with Palette. They know microservices, tracing and Docker. They may be provided intuition of statistics or causal modelling where necessary, but they are not expected to be experts in these fields. They are not expected to know Palette's codebase or its implementation details.
 
 ## Layout
 
 - The root `README.md` says what Palette is and links to everything else.
 - `docs/manual/` holds the User Manual. Its `README.md` is a numbered table of contents, and each page covers one step of using Palette.
 - Each example in `examples/` has a `README.md` that says what the example is and how to compile and run it.
-- Getting Started does not repeat commands. It points to the Apollo example, which holds them.
+- Getting Started does not repeat commands. It points to the quickstart and to the Apollo example, which hold them.
 
 ## Voice
 
