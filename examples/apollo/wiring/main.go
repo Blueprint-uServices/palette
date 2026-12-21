@@ -17,5 +17,6 @@ func main() {
 		specs.PFA,
 		specs.Composite,
 		specs.Downscale,
+		specs.Recalibrate,
 	)
 }

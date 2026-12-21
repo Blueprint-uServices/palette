@@ -315,7 +315,7 @@ func CreateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, gc
 
 // CreateStateCompositeWorkflow is CreateCompositeWorkflow with state-level
 // causal models: each PFA state samples its cost, and each API its work, from
-func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, tracePreservation bool, traceLocalCalls bool, callLatency string) ([]string, error) {
+func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topology, stateInfo *topology.GCMStateInfo, output_dir string, pkgName string, module_name string, workload_service string, workload_mechanism string, noise_mechanism string, chainTransitions bool, chainExecs bool, tracePreservation bool, traceLocalCalls bool, callLatency string, correction string, recordWork bool) ([]string, error) {
 	var service_names []string
 
 	// Validate workload mechanism early
@@ -364,6 +364,17 @@ func CreateStateCompositeWorkflow(spec wiring.WiringSpec, topo *topology.Topolog
 	default:
 		return service_names, fmt.Errorf("unsupported call_latency option %q", callLatency)
 	}
+	switch correction {
+	case "live":
+	case "static":
+		G.Static = true
+	default:
+		return service_names, fmt.Errorf("unsupported correction option %q", correction)
+	}
+	if recordWork && !G.Static {
+		return service_names, fmt.Errorf("record_work needs correction static")
+	}
+	G.RecordWork = recordWork
 
 	for name, spec := range all_services {
 		slog.Info(fmt.Sprintf("Generating workflow specification for %s", name))
