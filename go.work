@@ -3,6 +3,7 @@ go 1.25.0
 use (
 	./examples/hotelreservation/wiring
 	./examples/hotrod/wiring
+	./examples/template/wiring
 	./examples/threeservice/wiring
 	./examples/twoservice/wiring
 	./examples/twoservice/workflow

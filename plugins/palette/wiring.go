@@ -20,6 +20,9 @@ import (
 	"golang.org/x/exp/slog"
 )
 
+// ServiceName returns the name the composite gives a service named s in the traces.
+func ServiceName(s string) string { return getSanitizedServiceName(s) }
+
 func getSanitizedServiceName(s string) string {
 	s = strings.ReplaceAll(s, "unknown_service:", "")
 	s = strings.TrimSuffix(s, "_proc")
